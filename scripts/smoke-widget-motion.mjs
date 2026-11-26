@@ -50,17 +50,44 @@ async function physicalDrag(locator, dx, dy, mode) {
   const pt = await app.evaluate(({ screen }, { r, box }) => screen.dipToScreenPoint({ x: Math.round(r.x + box.x + box.width / 2), y: Math.round(r.y + box.y + box.height / 2) }), { r, box });
   const scale = await app.evaluate(({ screen }, r) => screen.getDisplayMatching(r).scaleFactor, r);
   const owner = await app.evaluate(() => process.pid);
+  await app.evaluate(() => { globalThis.motionNativeEvents = []; });
   const drag = native(input, ['drag', pt.x, pt.y, Math.round(dx * scale), Math.round(dy * scale), owner].map(String), { windowsHide: true });
   try {
     await expect.poll(async () => (await surface()).manipulation, { intervals: [20], timeout: 3000 }).toBe(mode);
     await expect(root()).toHaveClass(/is-manipulating/);
     await expect(widget.locator('.native-panel')).toHaveCSS('content-visibility', 'hidden');
+    await expect.poll(() => preview().locator('.widget-manipulation-brand').evaluate(el => Number(getComputedStyle(el).opacity)), { intervals: [10] }).toBe(1);
+    await expect.poll(() => preview().locator('img').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
     await widget.screenshot({ path: `test-results/widget-${mode}-pinned.png` });
+  } catch (error) {
+    console.error('Physical gesture diagnostic', { mode, before: r, surface: await surface(), native: await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('widget=tasks'));
+      return { bounds: win.getBounds(), events: globalThis.motionNativeEvents };
+    }) });
+    throw error;
   } finally { await drag; }
   await restored();
   const final = (await surface()).bounds;
-  expect(mode === 'move' ? final.y !== r.y : final.width !== r.width).toBe(true);
-  await expect.poll(() => manager.evaluate(() => window.wallnote.getState().then(s => s.settings.floatingFrames?.tasks))).toBeTruthy();
+  if (mode === 'move') {
+    expect(final.x !== r.x || final.y !== r.y).toBe(true);
+    expect([final.width, final.height]).toEqual([r.width, r.height]);
+    if (!dy) expect(final.y).toBe(r.y);
+  } else {
+    const edges = mode === 'resize' ? 'se' : mode;
+    if (edges.includes('e') || edges.includes('w')) expect(final.width).not.toBe(r.width);
+    else expect([final.x, final.width]).toEqual([r.x, r.width]);
+    if (edges.includes('n') || edges.includes('s')) expect(final.height).not.toBe(r.height);
+    else expect([final.y, final.height]).toEqual([r.y, r.height]);
+    if (edges.includes('w')) expect(final.x + final.width).toBe(r.x + r.width);
+    if (edges.includes('e')) expect(final.x).toBe(r.x);
+    if (edges.includes('n')) expect(final.y + final.height).toBe(r.y + r.height);
+    if (edges.includes('s')) expect(final.y).toBe(r.y);
+  }
+  expect(await app.evaluate(() => globalThis.motionNativeEvents)).toEqual([]);
+  const display = await app.evaluate(({ screen }, r) => screen.getDisplayMatching(r), final), a = display.workArea;
+  await expect.poll(() => manager.evaluate(() => window.wallnote.getState().then(s => s.settings.floatingFrames?.tasks))).toEqual({
+    displayId: display.id, x: (final.x - a.x) / a.width, y: (final.y - a.y) / a.height, width: final.width / a.width, height: final.height / a.height,
+  });
 }
 
 try {
@@ -84,7 +111,15 @@ try {
   await widget.mouse.move(x, y); await widget.mouse.down();
   await widget.waitForTimeout(100);
   await expect(root()).not.toHaveClass(/is-manipulating/);
-  await widget.mouse.up(); await restored();
+  // No preview is shown for a click; wait for the helper's actual final surface
+  // notification before starting the next gesture rather than mistaking idle UI
+  // for a helper that has already exited.
+  await widget.evaluate(() => {
+    window.motionClickSettled = new Promise(resolve => {
+      const off = window.wallnote.onDesktopSurface(s => { if (!s.manipulation) { off(); resolve(); } });
+    });
+  });
+  await widget.mouse.up(); await widget.evaluate(() => window.motionClickSettled); await restored();
 
   for (const reason of ['escape', 'blur', 'pointercancel']) {
     const before = await start(widget.locator('.grip-resize'), -32, -24);
@@ -119,13 +154,28 @@ try {
   await expect(root()).toHaveClass(/floating-composite/);
   await expect(draft).toHaveValue('拖动后仍保留的草稿');
   if (physical) {
-    await app.evaluate(({ screen }) => { screen.getCursorScreenPoint = globalThis.motionCursor; });
+    await app.evaluate(({ screen, BrowserWindow }) => {
+      screen.getCursorScreenPoint = globalThis.motionCursor;
+      globalThis.motionNativeEvents = [];
+      const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('widget=tasks'));
+      win.on('will-resize', (_e, bounds, details) => globalThis.motionNativeEvents.push({ type: 'will-resize', bounds, details }));
+      win.hookWindowMessage(0x231, () => globalThis.motionNativeEvents.push({ type: 'enter-size-move' }));
+      win.hookWindowMessage(0x232, () => globalThis.motionNativeEvents.push({ type: 'exit-size-move' }));
+    });
     await widget.emulateMedia({ reducedMotion: 'no-preference' });
     await physicalDrag(title, -36, 55, 'move');
     await physicalDrag(widget.locator('.grip-resize'), 36, 30, 'resize');
+    await physicalDrag(title, -36, 0, 'move');
+    await physicalDrag(widget.locator('.grip-e'), 36, 0, 'e');
+    await physicalDrag(widget.locator('.grip-w'), -36, 0, 'w');
+    await physicalDrag(widget.locator('.grip-n'), 0, -24, 'n');
+    await physicalDrag(widget.locator('.grip-s'), 0, 24, 's');
+    await physicalDrag(widget.locator('.grip-nw'), -24, -24, 'nw');
+    await physicalDrag(widget.locator('.grip-ne'), 24, -24, 'ne');
+    await physicalDrag(widget.locator('.grip-sw'), -24, 24, 'sw');
   }
   await widget.getByRole('button', { name: '置顶待办清单', exact: true }).click();
   await expect(root()).toHaveClass(/desktop-composite/); await restored();
   expect(errors).toEqual([]);
-  console.log(`Widget motion passed: click threshold, Logo preview, pointer capture, release/save, Esc/blur/cancel, draft/scroll preservation, reduced motion and pin/unpin${physical ? ', real pinned move/resize' : ''}.`);
+  console.log(`Widget motion passed: click threshold, Logo preview, pointer capture, release/save, Esc/blur/cancel, draft/scroll preservation, reduced motion and pin/unpin${physical ? ', real pinned horizontal move and all eight resize grips with anchored geometry and saved bounds' : ''}.`);
 } finally { await app?.close(); }

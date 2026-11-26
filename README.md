@@ -85,7 +85,7 @@ npm run dist      # 生成 Windows x64 安装程序和 SHA-256 校验文件
 
 正式发行只上传 `release/WallNote-Setup-<版本>-x64.exe` 和同名 `.sha256` 文件。`npm run test:ui` 检查界面，`node scripts/smoke-layer.mjs` 检查层级与多屏尺寸；`npm run test:desktop` 会短暂操作鼠标键盘以验证真实桌面交互。
 
-`node scripts/smoke-widget-motion.mjs` 使用独立配置验证拖动 Logo、取消恢复、草稿和滚动位置保留、减少动态效果与置顶切换；加 `--physical` 会短暂操作鼠标，检查置顶窗口的真实拖动和缩放。
+`node scripts/smoke-widget-motion.mjs` 使用独立配置验证拖动 Logo、取消恢复、草稿和滚动位置保留、减少动态效果与置顶切换；加 `--physical` 会短暂操作鼠标，逐项检查置顶窗口的纯横向移动、四条边与四个角的缩放、Logo 显示和最终尺寸保存。
 
 连接两块屏幕时，`node scripts/smoke-display-switch.mjs` 会在独立配置中验证工作台和托盘切屏、实际窗口边界以及重启恢复；断开与重连事件仅在测试进程内模拟。
 

@@ -324,7 +324,10 @@ export class DesktopController {
     const win = new BrowserWindow({
       ...bounds, frame: false, thickFrame: false, show: false, skipTaskbar: true, alwaysOnTop: false,
       title: wallpaper ? 'WallNote Desktop Wallpaper' : 'WallNote Desktop Widget',
-      resizable: !wallpaper, minimizable: false, maximizable: false, fullscreenable: false,
+      // Chromium's native resize border consumes side-edge presses before the
+      // renderer sees them. All widget edges use our grips + snap helper instead,
+      // so pinned side resizes get the same preview, cancellation and snapping.
+      resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
       focusable: !wallpaper, transparent: !wallpaper, backgroundColor: wallpaper ? '#365d50' : '#00000000',
       ...(wallpaper ? {} : { minWidth: this.minimum(kind).width, minHeight: this.minimum(kind).height, maxWidth: 1600, maxHeight: 1600 }),
       webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, partition: process.env.VITE_DEV_SERVER_URL ? `wallnote-${wallpaper ? key : kind}` : 'wallnote-desktop' },
