@@ -15,6 +15,18 @@ html[data-view='workspace'] body { overflow: hidden; }
 .desktop-corner-underlay { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
 .desktop-corner-scene { position: absolute; background-position: center; background-size: cover; }
 .native-widget-root > .native-panel { position: relative; z-index: 1; }
+/* Keep editors mounted, but skip their layout/paint while the native HWND is
+   moving or resizing. The preview reuses the already blurred wallpaper: no live
+   blur filter, screenshots or content reflow on every resize tick. */
+.native-widget-root.is-manipulating > .native-panel { content-visibility: hidden; pointer-events: none; }
+.widget-manipulation-preview { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; isolation: isolate; overflow: hidden; border: 1px solid #ffffffa6; border-radius: 20px; background: #edf3ee; opacity: 0; visibility: hidden; pointer-events: none; }
+.widget-manipulation-scene { position: absolute; z-index: -2; background-position: center; background-size: cover; }
+.widget-manipulation-preview::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(135deg, #f6faf4db, #edf5eee6); }
+.widget-manipulation-brand { display: flex; flex-direction: column; align-items: center; gap: 11px; color: #426b57; user-select: none; }
+.widget-manipulation-brand img { display: block; border-radius: 14px; box-shadow: 0 5px 18px #254d3220; }
+.widget-manipulation-brand span { font-size: 15px; font-weight: 600; letter-spacing: .6px; }
+.is-manipulating > .widget-manipulation-preview { opacity: 1; visibility: visible; }
+.is-manipulating .widget-manipulation-scene, .is-manipulating .desktop-corner-scene { will-change: transform; }
 .native-panel { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .native-panel .frost-scene { filter: none; }
 .frost-scene { position: absolute; z-index: -2; pointer-events: none; background-size: cover; background-position: center; filter: blur(24px) saturate(1.12); }
@@ -43,11 +55,15 @@ html[data-view='workspace'] body { overflow: hidden; }
 .floating-composite > .native-panel { border: 0; box-shadow: none; }
 /* Only animate the card; the wallpaper-matched underlay and native hit bounds stay put. */
 @media (prefers-reduced-motion: no-preference) {
+  .widget-manipulation-preview { transition: opacity 140ms ease-out, visibility 0s linear 140ms; }
+  .is-manipulating > .widget-manipulation-preview { transition: none; }
+  .is-manipulating .widget-manipulation-brand { animation: manipulation-brand-in 110ms ease-out both; }
   html[data-widget-motion='staged'] .native-panel { opacity: 0; }
   html[data-widget-motion='visible'] .native-panel { animation: widget-arrive 155ms cubic-bezier(.16,.8,.25,1) backwards; }
   html[data-widget-motion='leaving'] .native-panel { pointer-events: none; animation: widget-leave 100ms ease-in forwards; }
   .modal { animation: dialog-arrive 145ms cubic-bezier(.18,.8,.24,1); }
 }
+@keyframes manipulation-brand-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
 @keyframes widget-arrive { from { opacity: 0; transform: translateY(4px) scale(.989); } to { opacity: 1; transform: none; } }
 @keyframes widget-leave { from { opacity: 1; } to { opacity: 0; transform: translateY(2px) scale(.99); } }
 @keyframes dialog-arrive { from { opacity: 0; transform: translateY(5px) scale(.99); } to { opacity: 1; transform: none; } }

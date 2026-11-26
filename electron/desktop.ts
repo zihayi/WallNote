@@ -13,7 +13,7 @@ import { finishWidgetExit } from './window-motion';
 
 const execute = promisify(execFile);
 type Kind = 'wallpaper' | 'note' | 'notes-empty' | Exclude<ModuleId,'notes'>;
-interface Entry { key: string; kind: Kind; win: BrowserWindow; handle: string; attached: boolean; bounds: Rectangle; topmost: boolean; inputScale: number; displayId: number; layerVersion: number }
+interface Entry { key: string; kind: Kind; win: BrowserWindow; handle: string; attached: boolean; bounds: Rectangle; topmost: boolean; inputScale: number; displayId: number; layerVersion: number; manipulation?: DragMode }
 interface Inspection { exists: boolean; window: { handle: string; parent: string; className: string; child: boolean; visible: boolean; minimized: boolean; topmost: boolean; dpi: number; bounds: Rectangle } | null }
 
 export class DesktopController {
@@ -50,7 +50,7 @@ export class DesktopController {
   identify(contents: WebContents): Entry | undefined { return this.byContents.get(contents); }
   surfaceFor(contents: WebContents): DesktopSurface | null {
     const entry = this.identify(contents);
-    return entry ? { bounds: entry.bounds, display: screen.getDisplayMatching(entry.bounds).bounds, topmost: entry.topmost } : null;
+    return entry ? { bounds: entry.bounds, display: screen.getDisplayMatching(entry.bounds).bounds, topmost: entry.topmost, manipulation: entry.manipulation } : null;
   }
   private publish(error: string | null = null) {
     this.onDrawerSurface?.(this.drawerHandle());
@@ -76,12 +76,17 @@ export class DesktopController {
     const gesture=startSnapGesture(this.executable,entry.handle,id,start,anchor,mode,bypass || this.getState().settings.layoutSnap===false,
       ()=>[...this.entries.values()].filter(e=>e!==entry&&e.attached&&e.kind!=='wallpaper').map(e=>e.bounds),
       (rect,g)=>{if(version!==entry.layerVersion||!entry.attached||entry.win.isDestroyed())return;
-        if(Object.keys(rect).some(k=>rect[k as keyof Rectangle]!==entry.bounds[k as keyof Rectangle])){entry.bounds=rect;contents.send('desktop:surface',this.surfaceFor(contents));}
+        // The helper only previews after the drag threshold. A header click or a
+        // rejected gesture must never flash the lightweight manipulation surface.
+        if(!entry.manipulation||Object.keys(rect).some(k=>rect[k as keyof Rectangle]!==entry.bounds[k as keyof Rectangle])){
+          entry.manipulation=mode;entry.bounds=rect;contents.send('desktop:surface',this.surfaceFor(contents));
+        }
         guides(g);
       }, (rect,display,commit,failed)=>{
         if(this.manipulations.get(entry.handle)!==gesture)return;
         this.manipulations.delete(entry.handle);guides({},true);
         if(version!==entry.layerVersion||this.stopped||!entry.attached||entry.win.isDestroyed())return;
+        delete entry.manipulation;
         entry.bounds=rect; contents.send('desktop:surface',this.surfaceFor(contents));
         if(failed) {
           const px=screen.dipToScreenRect(null,start);
@@ -97,6 +102,8 @@ export class DesktopController {
   private interrupt(entry:Entry) {
     const gesture=this.manipulations.get(entry.handle); if(!gesture)return;
     this.manipulations.delete(entry.handle);gesture.abort();
+    delete entry.manipulation;
+    if(!entry.win.isDestroyed())entry.win.webContents.send('desktop:surface',this.surfaceFor(entry.win.webContents));
     for(const e of this.entries.values())if(!e.win.isDestroyed())e.win.webContents.send('layout:guides',{});
   }
   private async focusWidget(contents: WebContents) {

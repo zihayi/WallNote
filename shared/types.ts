@@ -141,6 +141,7 @@ export interface DesktopSurface {
   bounds: { x: number; y: number; width: number; height: number };
   display: { x: number; y: number; width: number; height: number };
   topmost: boolean;
+  manipulation?: DragMode;
 }
 
 export type DesktopCommand = 'enable' | 'disable' | 'showManager' | 'showPhoneSync' | 'showCommunity' | 'showDesktop' | 'resetLayout' | 'quit';

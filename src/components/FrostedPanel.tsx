@@ -26,13 +26,19 @@ export function FrostedPanel({ state, title, widgetKey, icon, children, desktop 
     if (!desktop || !isDesktop) return;
     let alive = true;
     let revision = 0;
-    const stop = api.onDesktopSurface(next => { revision += 1; if (alive) setSurface(next); });
+    let frame = 0;
+    let latest: DesktopSurface | null = null;
+    const stop = api.onDesktopSurface(next => {
+      revision += 1; latest = next;
+      // Coalesce native updates to the next paint, including the final bounds.
+      if (alive && !frame) frame = requestAnimationFrame(() => { frame = 0; if (alive) setSurface(latest); });
+    });
     const offError=api.onLayoutSaveError(()=>setPinError('布局未能保存，请检查数据目录后重试。'));
     void api.getDesktopSurface().then(next => { if (alive && !revision) setSurface(next); }).catch(() => undefined);
-    return () => { alive = false; stop(); offError(); };
+    return () => { alive = false; cancelAnimationFrame(frame); stop(); offError(); };
   }, [desktop]);
   const current = currentWallpaper(state);
-  const sceneStyle = surface ? { left: surface.display.x - surface.bounds.x, top: surface.display.y - surface.bounds.y, width: surface.display.width, height: surface.display.height, backgroundImage: `url("${wallpaperURL(current)}")` } : undefined;
+  const sceneStyle = surface ? { left: 0, top: 0, transform: `translate3d(${surface.display.x - surface.bounds.x}px, ${surface.display.y - surface.bounds.y}px, 0)`, width: surface.display.width, height: surface.display.height, backgroundImage: `url("${wallpaperURL(current)}")` } : undefined;
   const panel = <section className={`frost-panel ${desktop ? 'native-panel' : ''} ${topmost ? 'is-topmost' : ''} ${state.settings.glassEnabled === false ? 'solid-panel' : ''} ${className}`} style={style} aria-label={title} onContextMenu={event => { if (!(event.target as Element).closest('input,textarea')) event.preventDefault(); }}>
     {surface && state.settings.glassEnabled !== false && <div className="frost-scene" aria-hidden="true" style={{ ...sceneStyle, backgroundImage: `url("${blurredWallpaperURL(current)}")` }} />}
     <div className="frost-tint" aria-hidden="true" />
@@ -43,7 +49,6 @@ export function FrostedPanel({ state, title, widgetKey, icon, children, desktop 
     {children}
     {pinError && <p className="widget-error" role="alert">{pinError}</p>}
     {desktop && resizeHandles.map(({mode,label})=><button key={mode} tabIndex={-1} className={`module-grip grip-${mode}${mode==='resize'?' desktop-resize-handle':''}`} title={label} aria-label={mode==='resize'?`拖动调整${title}大小`:`${label}：${title}`} onPointerDown={event => beginDesktopManipulation(event, mode)} />)}
-    {desktop && <NativeGuides bounds={surface?.bounds}/>}
   </section>;
   if (!desktop) return panel;
   // WorkerW child windows can flatten per-pixel alpha into a rectangular surface. In that
@@ -52,8 +57,13 @@ export function FrostedPanel({ state, title, widgetKey, icon, children, desktop 
   // Floating windows additionally clip the native HWND to this silhouette. Surface metadata follows the native layer,
   // so a pin/unpin transition cannot briefly use the wrong composition mode.
   const embedded = surface ? !surface.topmost : !topmost;
-  return <div className={`native-widget-root ${embedded ? 'desktop-composite' : 'floating-composite'}`}>
+  return <div className={`native-widget-root ${embedded ? 'desktop-composite' : 'floating-composite'} ${surface?.manipulation ? 'is-manipulating' : ''}`}>
     {embedded && surface && <div className="desktop-corner-underlay" aria-hidden="true"><div className="desktop-corner-scene" style={sceneStyle} /></div>}
     {panel}
+    <div className="widget-manipulation-preview" aria-hidden="true">
+      {surface && state.settings.glassEnabled !== false && <div className="widget-manipulation-scene" style={{ ...sceneStyle, backgroundImage: `url("${blurredWallpaperURL(current)}")` }} />}
+      <div className="widget-manipulation-brand"><img src="./icon.png" alt="" width="56" height="56" draggable={false}/><span>WallNote</span></div>
+    </div>
+    <NativeGuides bounds={surface?.bounds}/>
   </div>;
 }
