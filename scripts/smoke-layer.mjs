@@ -32,11 +32,12 @@ try {
   const byKind = kind => metadata.windows.find(win => new URLSearchParams(win.query).get('widget') === kind);
   const widgets = ['schedule', 'calendar', 'tasks', 'notes-empty'];
   const bounds = {};
+  const iconHosts = (await native('probe')).windows.filter(w => w.className === 'SHELLDLL_DefView').map(w => w.parent);
   for (const kind of widgets) {
     const win = byKind(kind);
     const item = (await native('inspect', win.handle)).window;
     expect(item).toMatchObject({ child: true, topmost: false, visible: true });
-    expect((await native('inspect', item.parent)).window.className).toBe('WorkerW');
+    expect(iconHosts).toContain(item.parent);
     expect(win.transparent).toMatch(/^#000000/); // Electron's getter omits alpha on Windows.
     bounds[kind] = item.bounds;
   }
@@ -115,7 +116,7 @@ try {
   await manager.evaluate(() => window.wallnote.dispatch({ type: 'widget:topmost', key: 'calendar', enabled: false }));
   const restored = (await native('inspect', byKind('calendar').handle)).window;
   expect(restored).toMatchObject({ child: true, topmost: false, bounds: bounds.calendar });
-  expect((await native('inspect', restored.parent)).window.className).toBe('WorkerW');
+  expect(iconHosts).toContain(restored.parent);
   await expect.poll(() => calendar.evaluate(() => window.devicePixelRatio)).toBeCloseTo(p.scaleFactor, 1);
   await checkEmbeddedCorners(calendar);
   await manager.evaluate(() => window.wallnote.dispatch({ type: 'settings:update', changes: { glassEnabled: false } }));

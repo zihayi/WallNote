@@ -35,6 +35,10 @@ internal static class DesktopInputBridge {
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo info);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint first, uint second, bool attach);
+    [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern uint GetDoubleClickTime();
     [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
@@ -84,7 +88,7 @@ internal static class DesktopInputBridge {
     }
     private static bool Embedded(IntPtr h) {
         var parent=GetParent(h);if(parent==IntPtr.Zero)return false;string cls=ClassName(parent);
-        return (cls=="WorkerW" || (cls=="SHELLDLL_DefView" && IsWindowVisible(parent))) && ShellRoot(GetAncestor(parent,2));
+        return parent==GetShellWindow() || ((cls=="WorkerW" || (cls=="SHELLDLL_DefView" && IsWindowVisible(parent))) && ShellRoot(GetAncestor(parent,2)));
     }
     private static bool Covers(Target t, Point p) {
         Rect r;return GetWindowRect(t.Window,out r) && Inside(r,p,t.scale) && Owned(t.Window) && IsWindowVisible(t.Window) && Embedded(t.Window);
@@ -190,7 +194,32 @@ internal static class DesktopInputBridge {
             if(Hook==IntPtr.Zero)throw new InvalidOperationException("Could not initialize desktop input.");
         } else if(Hook!=IntPtr.Zero && Targets.Count==0 && Left==IntPtr.Zero && Right==IntPtr.Zero){UnhookWindowsHookEx(Hook);Hook=IntPtr.Zero;}
     }
-    public static int Run(uint owner,Action<string> focus) {
+    public static bool FocusWindow(IntPtr window) {
+        var info = new GuiInfo { Size=Marshal.SizeOf(typeof(GuiInfo)) };
+        if (!GetGUIThreadInfo(0, ref info)) return false;
+        if (info.Focus == window || IsChild(window, info.Focus)) return true;
+        // Direct clicks normally activate the card themselves. Don't reclaim the
+        // foreground from another application that was activated in the meantime.
+        if (ClassName(GetParent(window)) == "SHELLDLL_DefView" && !Owned(info.Active) && !ShellRoot(GetAncestor(info.Active, 2))) return false;
+
+        uint unused, current = GetCurrentThreadId();
+        uint target = GetWindowThreadProcessId(window, out unused);
+        uint foreground = GetWindowThreadProcessId(GetForegroundWindow(), out unused);
+        if (!AttachThreadInput(current, target, true)) return false;
+        bool attached = foreground != 0 && foreground != target && AttachThreadInput(current, foreground, true);
+        try {
+            var root = GetAncestor(window, 2);
+            if (GetForegroundWindow() != root && !SetForegroundWindow(root)) return false;
+            // Chromium's widget HWND owns the text input context. Forcing focus
+            // onto its legacy render child bypasses normal IME composition.
+            SetFocus(window);
+        } finally {
+            if (attached) AttachThreadInput(current, foreground, false);
+            AttachThreadInput(current, target, false);
+        }
+        return GetGUIThreadInfo(0, ref info) && (info.Focus == window || IsChild(window, info.Focus));
+    }
+    public static int Run(uint owner) {
         Owner=owner;LoopThread=GetCurrentThreadId();SetThreadDpiAwarenessContext(new IntPtr(-4));
         Message msg;PeekMessage(out msg,IntPtr.Zero,0,0,0); // Create the thread message queue before reading stdin.
         var writer=new Thread(delegate(){var json=new JavaScriptSerializer();try{foreach(var item in Output.GetConsumingEnumerable())Console.WriteLine(json.Serialize(item));}catch{PostThreadMessage(LoopThread,0x12,UIntPtr.Zero,IntPtr.Zero);}}){IsBackground=true};
@@ -206,15 +235,7 @@ internal static class DesktopInputBridge {
                     try {
                         if(c.op=="focus") {
                             var h=new IntPtr(long.Parse(c.handle));
-                            if(Owned(h) && Embedded(h) && !InMenu()){
-                                if(ClassName(GetParent(h))=="SHELLDLL_DefView"){
-                                    var info=new GuiInfo{Size=Marshal.SizeOf(typeof(GuiInfo))};
-                                    if(GetGUIThreadInfo(0,ref info)){
-                                        if(info.Focus==h || IsChild(h,info.Focus))ok=true;
-                                        else if(Owned(info.Active) || ShellRoot(GetAncestor(info.Active,2))){focus(c.handle);ok=true;}
-                                    }
-                                }else{focus(c.handle);ok=true;}
-                            }
+                            if(Owned(h) && Embedded(h) && !InMenu())ok=FocusWindow(h);
                         }
                         if(c.op=="check") ok=Array.TrueForAll(c.windows,delegate(Target t){var h=new IntPtr(long.Parse(t.handle));return Owned(h) && (t.pinned?GetParent(h)==IntPtr.Zero:Embedded(h));});
                     } catch { ok=false; }

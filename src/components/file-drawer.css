@@ -9,3 +9,24 @@
 .drawer-menu button { display:flex;align-items:center;gap:9px;padding:8px 10px;width:100%;font-size:12px;border-radius:5px;text-align:left; }
 .drawer-menu button:is(:hover,:focus-visible) { background:#e9f0e9;outline:0; }
 .drawer-menu button:last-child { margin-top:3px;border-top:1px solid #dfe5dd;border-radius:0 0 5px 5px; }
+
+.drawer-navigation { flex:none; min-width:0; }
+.drawer-tab-row { display:flex; align-items:center; gap:3px; min-width:0; }
+.drawer-tab-row .drawer-tabs { min-width:0; flex:1; scrollbar-width:thin; }
+.drawer-tab-row > .icon-button { flex:none; width:24px; height:24px; padding:3px; }
+.drawer-folder-tabs { padding:2px 0 5px; }
+.drawer-folder-tabs button { flex:none; display:inline-flex; align-items:center; gap:4px; max-width:85%; background:#ffffff70; padding:4px 7px; }
+.drawer-folder-tabs button span { overflow:hidden; text-overflow:ellipsis; }
+.drawer-folder-tabs svg,.drawer-folder-tabs small { flex:none; }
+.drawer-tabs [data-drop=ready] { outline:1px dashed #58816b; outline-offset:-1px; }
+.drawer-tabs [data-drop=over] { color:white; background:#34634f; outline:2px solid #1f503c; outline-offset:-2px; }
+.drawer-folder-form { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:3px 0 6px; font-size:11px; }
+.drawer-folder-form input { flex:1; min-width:55px; width:0; border:1px solid #a1b6a7; border-radius:5px; background:#fffd; padding:4px 6px; font:inherit; }
+.drawer-folder-form button { border-radius:5px; padding:4px 6px; background:#eff5ee; }
+.drawer-folder-form button[type=submit]:enabled { background:#477c66; color:white; }
+.drawer-folder-form > span { overflow-wrap:anywhere; }
+.drawer-folder-form .widget-error { flex-basis:100%; }
+.file-drawer-panel .can-drag .drawer-tile { cursor:grab; touch-action:none; }
+.file-drawer-panel .can-drag .drawer-tile:active { cursor:grabbing; }
+.drawer-drag-hint { flex:none; margin:2px 0; color:#4b6855; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.drawer-drag-badge { position:fixed; top:0; left:0; pointer-events:none; z-index:1000; color:#fff; background:#345c49; border-radius:6px; box-shadow:0 2px 8px #22372d40; padding:4px 8px; font-size:12px; max-width:150px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

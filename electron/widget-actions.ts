@@ -14,5 +14,6 @@ export function widgetAllows(kind:Exclude<RendererView,'main'>,key:string,action
   }
   if(kind==='calendar'||kind==='schedule')return action.type==='calendar:select'||action.type.startsWith('event:');
   if(kind==='tasks')return action.type.startsWith('task:');
+  if(kind==='drawer')return action.type.startsWith('drawer:');
   return kind==='notes-empty' && (action.type==='note:selectDesktop' || action.type==='note:add' && action.note.pinned);
 }

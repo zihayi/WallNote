@@ -3,6 +3,7 @@ import type { CommunityView, CommunitySettings } from './community';
 import type { ModuleFlag, ModuleId, ModuleSlots } from './modules';
 import type { DockFrame, DockFrames, DragMode, Guides, LayoutDisplay } from './snap-layout';
 import type { DrawerView, DrawerPoint } from './drawer';
+import type { DrawerFolder, DrawerFolderAction } from './drawer-folders';
 export type Page = 'dashboard' | 'wallpapers' | 'notes' | 'tasks' | 'calendar' | 'settings' | 'community';
 
 export interface Note {
@@ -77,6 +78,8 @@ export interface Wallpaper {
 }
 
 export interface AppState {
+  drawerFolders?: DrawerFolder[];
+  slideshow?: import('./slideshow').Slideshow;
   version: 1;
   notes: Note[];
   tasks: Task[];
@@ -102,6 +105,8 @@ export interface AppState {
 }
 
 export type Action =
+  | DrawerFolderAction
+  | import('./slideshow').PlaylistAction
   | { type: 'note:add'; note: Note }
   | { type: 'note:update'; id: string; changes: Partial<Pick<Note, 'title' | 'content' | 'color' | 'backgroundColor' | 'images' | 'pinned' | 'position'>> }
   | { type: 'note:delete'; id: string }

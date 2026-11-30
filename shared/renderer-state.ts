@@ -12,6 +12,7 @@ export function viewInputs(s:AppState, view:RendererView):unknown[] {
   if(view!=='wallpaper')inputs.push(s.settings);
   if(view==='note'||view==='notes-empty')inputs.push(s.notes);
   if(view==='tasks')inputs.push(s.tasks);
+  if(view==='drawer')inputs.push(s.drawerFolders);
   if(view==='calendar'||view==='schedule')inputs.push(s.events,s.phoneEvents,s.phoneSync,selectedDate(s));
   return inputs;
 }
@@ -27,6 +28,8 @@ export function stateForView(state: AppState, view: RendererView, noteId?: strin
   const selectedIds = new Set([...local, ...phone].filter(event => event.date === date).map(event => event.id));
   return {
     ...state,
+    drawerFolders: view === 'drawer' ? state.drawerFolders : undefined,
+    slideshow: undefined, // Only the manager edits lists; the desktop needs the current image alone.
     notes: view === 'note' || view === 'notes-empty' ? state.notes.map(note => view === 'note' && note.id === noteId ? note : { ...note, content: '', images: undefined }) : [],
     tasks: view === 'tasks' ? state.tasks : [],
     events: local,

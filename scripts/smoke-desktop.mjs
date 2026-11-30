@@ -53,23 +53,37 @@ try {
   const manager = app.windows().find(managerMatch);
   await expect.poll(() => manager.evaluate(() => window.wallnote?.getDesktopStatus()), { timeout: 30000 }).toMatchObject({ active: true, widgets: 4, error: null });
   await manager.evaluate(async () => {
+    // Keep the test cards clear of an installed instance's file drawer.
+    const other = (await window.wallnote.getLayoutDisplays()).find(d => !d.primary);
+    if (other) await window.wallnote.switchModuleDisplay(other.id);
     const now = new Date(); const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     await window.wallnote.dispatch({ type: 'event:add', event: { id: 'native-event', title: '桌面日程测试', date, start: '09:00', end: '10:00', description: '', color: 'mint' } });
     await window.wallnote.dispatch({ type: 'calendar:select', date });
-    await window.wallnote.dispatch({ type: 'note:add', note: { id: 'native-note', title: '输入测试', content: '自动保存测试', color: 'butter', pinned: true, updatedAt: now.toISOString() } });
+    await window.wallnote.dispatch({ type: 'note:add', note: { id: 'native-note', title: '输入测试', content: 'before typing', color: 'butter', pinned: true, updatedAt: now.toISOString() } });
   });
   await expect.poll(() => app.windows().some(page => new URL(page.url()).searchParams.get('note') === 'native-note')).toBe(true);
   const calendar = widget('calendar'), schedule = widget('schedule'), tasks = widget('tasks');
   let note = app.windows().find(page => new URL(page.url()).searchParams.get('note') === 'native-note');
   const owner = await app.evaluate(() => process.pid);
+  const iconHosts = (await native('probe')).windows.filter(w => w.className === 'SHELLDLL_DefView').map(w => w.parent);
   for (const page of [calendar, schedule, tasks, note]) {
     const info = await windowInfo(page);
     expect(info).toMatchObject({ child: true, topmost: false });
-    expect((await native('inspect', info.parent)).window.className).toBe('WorkerW');
+    expect(iconHosts).toContain(info.parent);
   }
 
   await native('show-desktop'); shownDesktop = true;
   await new Promise(resolve => setTimeout(resolve, 700));
+  // CDP's fill/press bypass the foreground input queue. Use OS keystrokes on
+  // successive desktop cards before the first pin, and check the saved data.
+  const taskInput = tasks.getByRole('textbox', { name: '新待办事项' });
+  await mouse(tasks, taskInput, 'type', ['24680{ENTER}']);
+  await expect(tasks.getByRole('checkbox', { name: '24680', exact: true })).toBeVisible();
+  await mouse(note, note.getByRole('textbox', { name: '便签标题' }), 'type', ['^a13579']);
+  // --pinyin uses the active Windows Pinyin IME and Space to commit a candidate.
+  const pinyin = process.argv.includes('--pinyin');
+  await mouse(note, note.getByRole('textbox', { name: '便签内容' }), 'type', [pinyin ? '^anihao ' : '^a12345']);
+  await expect.poll(() => manager.evaluate(() => window.wallnote.getState().then(s => s.notes.find(n => n.id === 'native-note')))).toMatchObject({ title: '13579', content: pinyin ? expect.stringMatching(/^\p{Script=Han}+$/u) : '12345' });
   const ci=await windowInfo(calendar);
   expect((await native('route-check',ci.handle,owner,ci.bounds.x,ci.bounds.y)).allowed).toBe(false);
   await calendar.evaluate(()=>{window.__moduleRight=[];for(const t of ['mousedown','mouseup','contextmenu'])window.addEventListener(t,e=>{if(e.button===2)window.__moduleRight.push([t,e.defaultPrevented]);});});
@@ -124,6 +138,8 @@ try {
   expect(await manager.evaluate(() => window.wallnote.getState().then(state => state.settings.dockFrames?.notes))).toEqual(noteHome);
   await mouse(note, note.getByRole('button', { name: '置顶便签', exact: true }));
   await expect.poll(() => windowInfo(note)).toMatchObject({ child: true, topmost: false, bounds: dockedNote });
+  await mouse(note, note.getByRole('textbox', { name: '便签标题' }), 'type', ['^a86420']);
+  await expect(note.getByRole('textbox', { name: '便签标题' })).toHaveValue('86420');
   await mouse(note, note.getByRole('button', { name: '置顶便签', exact: true }));
   await expect.poll(() => windowInfo(note)).toMatchObject({ child: false, topmost: true, bounds: resizedNote });
   await mouse(note, note.getByRole('button', { name: '置顶便签', exact: true }));
@@ -135,7 +151,7 @@ try {
   const calendarHandle = (await windowInfo(calendar)).handle;
   const assertOutline = kind => execute(inputHelper, ['outline', calendarHandle, String(owner), kind], { windowsHide: true });
   await assertOutline('floating');
-  const scale = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor);
+  const scale = await calendar.evaluate(() => devicePixelRatio);
   await mouse(calendar, calendar.getByRole('button', { name: '拖动调整日历大小', exact: true }), 'drag', [-Math.ceil(650 * scale), -Math.ceil(650 * scale)]);
   await expect.poll(async () => Math.abs((await windowInfo(calendar)).bounds.width - 330 * scale)).toBeLessThanOrEqual(1);
   expect(Math.abs((await windowInfo(calendar)).bounds.height - 550 * scale)).toBeLessThanOrEqual(1);
@@ -157,6 +173,7 @@ try {
   await app.close(); app = undefined;
   const saved = JSON.parse(await readFile(path.join(profile, 'state.json'), 'utf8'));
   expect(saved.settings.topmostWidgets).toEqual([]);
+  expect(saved.notes.find(item => item.id === 'native-note').title).toBe('86420');
   expect(saved.notes.find(item => item.id === 'native-note').content).toContain('98765');
   expect(saved.events).toHaveLength(1);
   console.log(`Native desktop input passed: rounded card ownership, both buttons, background date clicks/scrolling, pin/unpin, text input, drag/resize limits and note switching. Profile: ${profile}`);

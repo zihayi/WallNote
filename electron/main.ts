@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, safeStorage, shell, Tray, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, powerMonitor, protocol, safeStorage, shell, Tray, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,6 +11,7 @@ import { upgradeDesktopLayout } from '../shared/layout';
 import { PhoneSyncController } from './phone-sync';
 import { parsePhoneProfile } from './phone-client';
 import { WallpaperCache } from './wallpaper-cache';
+import { SlideshowClock } from './slideshow-clock';
 import { stateForView, viewInputs } from '../shared/renderer-state';
 import { dateKey } from '../shared/calendar';
 import { validImageData } from '../shared/note-images';
@@ -58,6 +59,7 @@ let managerIdleTimer: ReturnType<typeof setTimeout> | null = null;
 let rendererDayTimer: ReturnType<typeof setInterval> | null = null;
 let tray: Tray | null = null;
 let quitting = false;
+let suspended = false;
 let flushed = false;
 let queue: Promise<unknown> = Promise.resolve();
 const wallpaperCache = new WallpaperCache(path.join(store.directory, 'render-cache'), wallpaperPath);
@@ -67,8 +69,18 @@ const desktop = new DesktopController(() => store.state, loadWindow, action => s
   if (!quitting) { await desktop.sync(); broadcast(); }
 }), status => {
   if(mainWindow && !mainWindow.isDestroyed())mainWindow.webContents.send('desktop:changed',status);
+  syncSlideshow();
   updateTray();
 });
+const slideshowClock = new SlideshowClock(live => serial(async () => {
+  const s = store.state, id = s.slideshow?.activeId;
+  if (!live() || !id || !s.slideshow?.playing || s.settings.desktopEnabled === false || quitting || suspended || !desktop.getStatus().active) return;
+  // Only the playback cursor moved. The next save (including normal quit) checkpoints
+  // it. Don't rewrite and fsync a profile containing note images every ten seconds.
+  store.state = reduceState(s, { type: 'playlist:step', id, direction: 1 });
+  broadcast(); // Existing wallpaper HWNDs repaint in place; never recreate the widgets on a tick.
+}));
+function syncSlideshow() { slideshowClock.sync(store.state, !quitting && !suspended && desktop.getStatus().active); }
 const phoneSync = new PhoneSyncController(store.directory, () => store.state, transform => serial(async () => {
   const next = transform(store.state);
   if (JSON.stringify(next) !== JSON.stringify(store.state)) { await store.save(next); broadcast(); }
@@ -254,6 +266,7 @@ function reportBackgroundError(error: unknown): void {
 
 const lastInputs=new WeakMap<WebContents,unknown[]>();
 function broadcast(forceDay=false): void {
+  syncSlideshow();
   for (const win of BrowserWindow.getAllWindows()) {
     if(win.isDestroyed() || (win===mainWindow && !win.isVisible()))continue;
     const contents=win.webContents,view=desktop.identify(contents)?.kind;
@@ -282,7 +295,10 @@ function validateAction(value: unknown): asserts value is Action {
     'task:add': ['type', 'task'], 'task:toggle': ['type', 'id'], 'task:priority': ['type', 'id'], 'task:update': ['type', 'id', 'text'], 'task:delete': ['type', 'id'], 'task:clearCompleted': ['type'],
     'event:add': ['type', 'event'], 'event:update': ['type', 'id', 'changes'], 'event:delete': ['type', 'id'], 'calendar:select': ['type', 'date'],
     'widget:topmost': ['type', 'key', 'enabled'],
+    'drawer:create': ['type','id','name'], 'drawer:rename': ['type','id','name'], 'drawer:remove': ['type','id'], 'drawer:move': ['type','id','folderId'],
     'layout:apply': ['type', 'ids', 'frames'],
+    'playlist:create': ['type','id','name'], 'playlist:update': ['type','id','changes'], 'playlist:delete': ['type','id'],
+    'playlist:play': ['type','id'], 'playlist:step': ['type','id','direction'], 'playlist:pause': ['type'],
     'wallpaper:favorite': ['type', 'id'], 'wallpaper:select': ['type', 'id'], 'wallpaper:delete': ['type', 'id'], 'settings:update': ['type', 'changes'],
   };
   const keys = allowed[value.type];
@@ -380,11 +396,13 @@ function installIPC(): void {
     if (editor && !plannerEditor.allows(input)) throw new Error('编辑窗口只能操作当前日程。');
     if (quitting) throw new Error('正在退出，请稍后重新打开。');
     const widget = desktop.identify(event.sender);
-    if (input.type === 'layout:apply') trusted(event, true);
+    if (input.type === 'layout:apply' || input.type.startsWith('playlist:')) trusted(event, true);
     if(widget && !widgetAllows(widget.kind,widget.key,input))throw new Error('此操作不属于当前桌面模块。');
     if (input.type === 'event:update' && phoneSync.isPhoneEvent(input.id)) return phoneSync.updatePhone(input.id, input.changes, input.expectedRevision).then(() => rendererState(event.sender));
     if (input.type === 'event:delete' && (phoneSync.isPhoneEvent(input.id) || phoneSync.isLinked(input.id))) throw new Error('此日程来自手机或已关联手机，当前版本不支持删除手机日程。');
     return serial(async () => {
+      // Resolve the current scanned ID just as for open/reveal; only the profile is edited.
+      if (input.type === 'drawer:move') await drawer.menuItem(input.id);
       const before=store.state;
       let next = reduceState(before, input);
       if ((input.type === 'note:add' && input.note.pinned) || (input.type === 'note:update' && input.changes.pinned === true)) next = { ...next, settings: { ...next.settings, showDesktopNotes: true } };
@@ -444,7 +462,7 @@ function installIPC(): void {
       if (process.platform !== 'win32') throw new Error('系统壁纸切换目前支持 Windows。');
       const wallpaper = allWallpapers(store.state).find(w => w.id === id);
       if (!wallpaper) throw new Error('找不到这张壁纸');
-      await store.save({ ...store.state, selectedWallpaperId: id, appliedWallpaperId: id, settings: { ...store.state.settings, desktopEnabled: true } });
+      await store.save({ ...store.state, slideshow: store.state.slideshow && { ...store.state.slideshow, activeId: null, playing: false }, selectedWallpaperId: id, appliedWallpaperId: id, settings: { ...store.state.settings, desktopEnabled: true } });
       await desktop.sync(); broadcast();
       if (!desktop.getStatus().active) throw new Error(desktop.getStatus().error || '无法开启桌面壁纸');
       return store.state;
@@ -504,7 +522,7 @@ function installIPC(): void {
     if (result.canceled || !result.filePath) return false;
     await serial(async () => {
       // Wallpaper files are excluded; note images travel with the portable snapshot.
-      const snapshot: AppState = { ...store.state, wallpapers: [], favorites: store.state.favorites.filter(id => builtInWallpapers.some(w => w.id === id)), selectedWallpaperId: 'mist', appliedWallpaperId: null };
+      const snapshot: AppState = { ...store.state, drawerFolders: undefined, slideshow: undefined, wallpapers: [], favorites: store.state.favorites.filter(id => builtInWallpapers.some(w => w.id === id)), selectedWallpaperId: 'mist', appliedWallpaperId: null };
       await fs.writeFile(result.filePath!, JSON.stringify(snapshot, null, 2), 'utf8');
     });
     return true;
@@ -572,6 +590,8 @@ if (hasLock) {
     refreshDisplays();
     globalShortcut.register('CommandOrControl+Alt+W', showManager);
     desktop.start();
+    powerMonitor.on('suspend', () => { suspended = true; slideshowClock.stop(); });
+    powerMonitor.on('resume', () => { suspended = false; syncSlideshow(); });
     await desktop.sync();
     if (!desktop.getStatus().active) showManager();
     if (recovery) dialog.showErrorBox('数据已恢复', `原有数据无法读取，已保留原文件：\n${recovery}\n\nWallNote 已恢复到初始状态。`);
@@ -581,6 +601,7 @@ if (hasLock) {
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    slideshowClock.stop();
     drawerMenu.stop();
     globalShortcut.unregisterAll();
     if (managerIdleTimer) clearTimeout(managerIdleTimer);

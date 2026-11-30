@@ -16,6 +16,7 @@ internal static class DesktopInput
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr window);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
@@ -85,7 +86,8 @@ internal static class DesktopInput
                 var info = new GuiInfo { Size = Marshal.SizeOf(typeof(GuiInfo)) };
                 GetGUIThreadInfo(0, ref info);
                 uint focusOwner; GetWindowThreadProcessId(info.Focus, out focusOwner);
-                if (focusOwner != owner) throw new InvalidOperationException("Test widget lost keyboard focus; typing cancelled. focus="+Describe(info.Focus)+", pid="+focusOwner+", foreground="+Describe(GetForegroundWindow()));
+                var target = desktopHandle == null ? IntPtr.Zero : new IntPtr(long.Parse(desktopHandle));
+                if (focusOwner != owner || (target != IntPtr.Zero && target != info.Focus && !IsChild(target, info.Focus))) throw new InvalidOperationException("Test widget lost keyboard focus; typing cancelled. focus="+Describe(info.Focus)+", pid="+focusOwner+", foreground="+Describe(GetForegroundWindow()));
                 SendKeys.SendWait(args[0]=="context-key"?"+{F10}":args[3]);
             }
             Console.WriteLine("foreground=" + Describe(GetForegroundWindow()));

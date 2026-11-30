@@ -6,6 +6,14 @@ import { api, blurredWallpaperURL, errorMessage, isDesktop, wallpaperURL } from 
 import { beginDesktopManipulation } from './desktop-input';
 import { NativeGuides } from './LayoutGuides';
 import { resizeHandles } from './resize-handles';
+import { wallpaperLayers } from '../wallpaper-layers';
+
+function WallpaperScene({ className, style, url }: { className: string; style: CSSProperties | undefined; url: string }) {
+  const ref = useRef<HTMLDivElement>(null), layers = useRef<ReturnType<typeof wallpaperLayers> | null>(null);
+  useEffect(() => { const view = wallpaperLayers(ref.current!); layers.current = view; return () => { view.dispose(); layers.current = null; }; }, []);
+  useEffect(() => { void layers.current?.show(url); }, [url]);
+  return <div ref={ref} className={className} aria-hidden="true" style={style} />;
+}
 
 export function FrostedPanel({ state, title, widgetKey, icon, children, desktop = false, className = '', style, onClose, actions }: {
   state: AppState; title: string; widgetKey: string; icon?: ReactNode; children: ReactNode; desktop?: boolean; className?: string; style?: CSSProperties; onClose?: () => void; actions?: ReactNode;
@@ -38,9 +46,9 @@ export function FrostedPanel({ state, title, widgetKey, icon, children, desktop 
     return () => { alive = false; cancelAnimationFrame(frame); stop(); offError(); };
   }, [desktop]);
   const current = currentWallpaper(state);
-  const sceneStyle = surface ? { left: 0, top: 0, transform: `translate3d(${surface.display.x - surface.bounds.x}px, ${surface.display.y - surface.bounds.y}px, 0)`, width: surface.display.width, height: surface.display.height, backgroundImage: `url("${wallpaperURL(current)}")` } : undefined;
+  const sceneStyle = surface ? { left: 0, top: 0, transform: `translate3d(${surface.display.x - surface.bounds.x}px, ${surface.display.y - surface.bounds.y}px, 0)`, width: surface.display.width, height: surface.display.height } : undefined;
   const panel = <section className={`frost-panel ${desktop ? 'native-panel' : ''} ${topmost ? 'is-topmost' : ''} ${state.settings.glassEnabled === false ? 'solid-panel' : ''} ${className}`} style={style} aria-label={title} onContextMenu={event => { if (!(event.target as Element).closest('input,textarea')) event.preventDefault(); }}>
-    {surface && state.settings.glassEnabled !== false && <div className="frost-scene" aria-hidden="true" style={{ ...sceneStyle, backgroundImage: `url("${blurredWallpaperURL(current)}")` }} />}
+    {surface && state.settings.glassEnabled !== false && <WallpaperScene className="frost-scene" style={sceneStyle} url={blurredWallpaperURL(current)} />}
     <div className="frost-tint" aria-hidden="true" />
     <header className={`frost-header ${desktop ? 'floating-drag' : ''}`} title={desktop ? '拖动标题栏移动并吸附；按住 Alt 开始拖动可自由摆放' : undefined} onPointerDown={event => { if (desktop) beginDesktopManipulation(event, 'move'); }}>
       <div className="frost-title">{desktop && topmost ? <Grip size={15} /> : icon}<h2>{title}</h2></div>
@@ -58,7 +66,7 @@ export function FrostedPanel({ state, title, widgetKey, icon, children, desktop 
   // so a pin/unpin transition cannot briefly use the wrong composition mode.
   const embedded = surface ? !surface.topmost : !topmost;
   return <div className={`native-widget-root ${embedded ? 'desktop-composite' : 'floating-composite'} ${surface?.manipulation ? 'is-manipulating' : ''}`}>
-    {embedded && surface && <div className="desktop-corner-underlay" aria-hidden="true"><div className="desktop-corner-scene" style={sceneStyle} /></div>}
+    {embedded && surface && <div className="desktop-corner-underlay" aria-hidden="true"><WallpaperScene className="desktop-corner-scene" style={sceneStyle} url={wallpaperURL(current)} /></div>}
     {panel}
     <div className="widget-manipulation-preview" aria-hidden="true">
       {surface && state.settings.glassEnabled !== false && <div className="widget-manipulation-scene" style={{ ...sceneStyle, backgroundImage: `url("${blurredWallpaperURL(current)}")` }} />}

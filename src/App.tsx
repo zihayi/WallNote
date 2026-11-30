@@ -11,7 +11,8 @@ import { PlannerWorkspace } from './components/Desktop';
 import { CalendarPanel, HourlySchedule } from './components/Planner';
 import { PhoneSettings } from './components/PhoneSettings';
 import { PhoneSyncEntry, useManagerLink } from './components/PhoneSyncEntry';
-import { GitPullRequest } from 'lucide-react';
+import { GitPullRequest, Layers3 } from 'lucide-react';
+import { SlideshowSettings, WallpaperPlayer } from './components/WallpaperPlayer';
 import { CommunityPage, ModuleLayout } from './components/Community';
 import { LayoutButton } from './components/LayoutStudio';
 import { DisplaySwitch } from './components/DisplaySwitch';
@@ -52,6 +53,8 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [wallpaperFilter, setWallpaperFilter] = useState('all');
+  const [playerOpen, setPlayerOpen] = useState(false);
+  const openPlayer = () => { setPlayerOpen(true); setPage('wallpapers'); };
   const [noteFilter, setNoteFilter] = useState('all');
   const [taskFilter, setTaskFilter] = useState('all');
   const [taskSort, setTaskSort] = useState('priority');
@@ -96,7 +99,7 @@ export default function App() {
   }
   async function importWallpapers() {
     setBusy('import');
-    try { const result = await api.importWallpapers(); if (result.count) { setWallpaperFilter('imported'); setPage('wallpapers'); notify(`已导入 ${result.count} 张壁纸`); } }
+    try { const result = await api.importWallpapers(); if (result.count) { setWallpaperFilter('imported'); setPlayerOpen(false); setPage('wallpapers'); notify(`已导入 ${result.count} 张壁纸`); } }
     catch (error) { notify(errorMessage(error), true); }
     finally { setBusy(''); }
   }
@@ -135,7 +138,7 @@ export default function App() {
   return <div className={`app-shell ${isDesktop ? 'desktop' : ''}`}>
     <aside className="sidebar">
       <Brand />
-      <nav aria-label="主导航">{navigation.map(item => <button key={item.id} aria-label={item.label} className={`nav-item ${page === item.id ? 'selected' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={() => setPage(item.id)}><item.icon size={19} strokeWidth={1.7} /><span>{item.label}</span>{item.id === 'notes' && <span className="nav-count">{state.notes.length}</span>}{item.id === 'tasks' && unfinished.length > 0 && <span className="nav-count">{unfinished.length}</span>}</button>)}</nav>
+      <nav aria-label="主导航">{navigation.map(item => <button key={item.id} aria-label={item.label} className={`nav-item ${page === item.id ? 'selected' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={() => { setPage(item.id); if (item.id === 'wallpapers') setPlayerOpen(false); }}><item.icon size={19} strokeWidth={1.7} /><span>{item.label}</span>{item.id === 'notes' && <span className="nav-count">{state.notes.length}</span>}{item.id === 'tasks' && unfinished.length > 0 && <span className="nav-count">{unfinished.length}</span>}</button>)}</nav>
       <div className="sidebar-bottom"><div className="sidebar-shortcuts"><button onClick={() => setNoteEditor('new')}><Plus size={16} />新建便签</button></div><button aria-label="偏好设置" aria-current={page === 'settings' ? 'page' : undefined} className={`nav-item ${page === 'settings' ? 'selected' : ''}`} onClick={() => setPage('settings')}><Settings size={19} /><span>偏好设置</span></button></div>
     </aside>
 
@@ -155,8 +158,9 @@ export default function App() {
           <div className="calendar-management-grid"><HourlySchedule state={state} /><CalendarPanel state={state} /></div>
         </>}
 
-        {page === 'wallpapers' && <>
-          <div className="page-heading"><h1>壁纸库</h1><button className="button primary" disabled={!!busy} onClick={() => void importWallpapers()}>{busy === 'import' ? <Loader2 className="spin" size={17} /> : <Plus size={17} />}导入壁纸</button></div>
+        {page === 'wallpapers' && playerOpen && <WallpaperPlayer state={state} available={isDesktop && desktopStatus.active && desktopStatus.enabled} onBack={() => setPlayerOpen(false)}/>}
+        {page === 'wallpapers' && !playerOpen && <>
+          <div className="page-heading"><h1>壁纸库</h1><div className="workspace-tools"><button className="button" onClick={openPlayer}><Layers3 size={16}/>壁纸播放器</button><button className="button primary" disabled={!!busy} onClick={() => void importWallpapers()}>{busy === 'import' ? <Loader2 className="spin" size={17} /> : <Plus size={17} />}导入壁纸</button></div></div>
           <div className="filter-bar"><div className="tabs">{[['all','全部'],['nature','风景'],['abstract','抽象'],['favorites','已收藏'],['imported','本地导入']].map(([id,label])=><button key={id} aria-pressed={wallpaperFilter===id} className={wallpaperFilter===id?'active':''} onClick={()=>setWallpaperFilter(id)}>{label}</button>)}</div></div>
           {visibleWallpapers.length ? <div className="wallpaper-grid">{visibleWallpapers.map(w => <article key={w.id} className="wallpaper-card">
             <div className="wallpaper-image-wrap"><button className="wallpaper-image-button" onClick={()=>setPreview(w)} aria-label={`预览壁纸：${w.name}`}><img src={thumbnailURL(w)} alt={w.name} loading="lazy" decoding="async"/></button>
@@ -179,7 +183,7 @@ export default function App() {
 
         {page === 'settings' && <>
           <div className="page-heading"><h1>偏好设置</h1>{info && <span className="version-tag">v{info.version}</span>}</div>
-          <div className="settings-layout"><section className="settings-card"><div className="settings-section-title"><PanelTop size={19} /><h2>桌面组件</h2></div>
+          <div className="settings-layout"><SlideshowSettings state={state} available={isDesktop && desktopStatus.active && desktopStatus.enabled} open={openPlayer} run={run}/><section className="settings-card"><div className="settings-section-title"><PanelTop size={19} /><h2>桌面组件</h2></div>
             <ModuleLayout state={state} />
             <div className="setting-row"><h3>桌面模式</h3><Switch label="桌面壁纸模式" disabled={!isDesktop||!!busy} checked={isDesktop && desktopStatus.enabled} onChange={() => void desktopCommand(desktopStatus.enabled ? 'disable' : 'enable')} /></div>
             {assignedModules(state.settings).map(id=>{const {name,flag}=modules[id];return <div className="setting-row" key={id}><h3>{name}</h3><Switch label={`显示${name}`} checked={state.settings[flag]!==false} onChange={()=>void run({type:'settings:update',changes:{[flag]:state.settings[flag]===false}})}/></div>;})}

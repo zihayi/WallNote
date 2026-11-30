@@ -5,6 +5,8 @@ import { validSlots, modules, moduleFlags, modulePositions } from './modules';
 import { isModule, validFrame, validFrames, validModuleList } from './snap-layout';
 
 import { allWallpapers, builtInWallpapers } from './wallpapers';
+import { reducePlaylist, removePlaylistWallpaper, validSlideshow } from './slideshow';
+import { editDrawerFolders, validDrawerFolders } from './drawer-folders';
 export { allWallpapers, builtInWallpapers };
 
 export const noteColors = ['butter', 'lavender', 'mint', 'rose', 'sky'] as const;
@@ -52,6 +54,10 @@ export function createInitialState(): AppState {
 
 export function reduceState(state: AppState, action: Action): AppState {
   switch (action.type) {
+    case 'drawer:create': case 'drawer:rename': case 'drawer:remove': case 'drawer:move':
+      return { ...state, drawerFolders: editDrawerFolders(state.drawerFolders ?? [], action) };
+    case 'playlist:create': case 'playlist:update': case 'playlist:delete':
+    case 'playlist:play': case 'playlist:pause': case 'playlist:step': return reducePlaylist(state, action);
     case 'layout:place': {
       if (!isModule(action.id) || !validFrame(action.frame) || action.floating !== undefined && typeof action.floating !== 'boolean') throw new Error('无效的模块位置。');
       const field = action.floating ? 'floatingFrames' : 'dockFrames';
@@ -114,11 +120,13 @@ export function reduceState(state: AppState, action: Action): AppState {
     }
     case 'wallpaper:favorite': return { ...state, favorites: state.favorites.includes(action.id) ? state.favorites.filter(id => id !== action.id) : [...state.favorites, action.id] };
     case 'wallpaper:select': return allWallpapers(state).some(w => w.id === action.id) ? { ...state, selectedWallpaperId: action.id } : state;
-    case 'wallpaper:delete': return {
-      ...state, wallpapers: state.wallpapers.filter(w => w.id !== action.id), favorites: state.favorites.filter(id => id !== action.id),
+    case 'wallpaper:delete': {
+      const next = removePlaylistWallpaper(state, action.id);
+      return { ...next, wallpapers: state.wallpapers.filter(w => w.id !== action.id), favorites: state.favorites.filter(id => id !== action.id),
       selectedWallpaperId: state.selectedWallpaperId === action.id ? 'mist' : state.selectedWallpaperId,
-      appliedWallpaperId: state.appliedWallpaperId === action.id ? null : state.appliedWallpaperId,
-    };
+      appliedWallpaperId: next.appliedWallpaperId === action.id ? null : next.appliedWallpaperId,
+      };
+    }
     case 'settings:update': return { ...state, settings: { ...state.settings, ...action.changes, ...(action.changes.showDesktopDrawer === false ? {hideIconsWithDrawer:false} : {}) } };
     default: throw new Error('不支持的操作');
   }
@@ -154,6 +162,7 @@ function validPhoneSync(value: unknown): boolean {
 export function isValidState(value: unknown): value is AppState {
   if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.notes) || !Array.isArray(value.tasks) || !Array.isArray(value.wallpapers) || !Array.isArray(value.favorites)) return false;
   if (value.notes.length > 500 || value.tasks.length > 5000 || value.wallpapers.length > 500) return false;
+  if (value.drawerFolders !== undefined && !validDrawerFolders(value.drawerFolders)) return false;
   if (!isRecord(value.settings) || (value.settings.desktopEnabled !== undefined && typeof value.settings.desktopEnabled !== 'boolean')) return false;
   if (value.settings.moduleSlots !== undefined && !validSlots(value.settings.moduleSlots)) return false;
   if (value.settings.moduleDisplayId!==undefined && !Number.isSafeInteger(value.settings.moduleDisplayId))return false;
@@ -178,5 +187,6 @@ export function isValidState(value: unknown): value is AppState {
   const wallpapersValid = value.wallpapers.every(w => isRecord(w) && isId(w.id) && isText(w.name, 120) && isText(w.description, 500) && w.category === 'imported' && typeof w.file === 'string' && /^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|bmp)$/i.test(w.file) && Array.isArray(w.colors) && w.colors.every(c => typeof c === 'string' && /^#[\da-fA-F]{6}$/.test(c)));
   const ids = [...builtInWallpapers.map(w => w.id), ...value.wallpapers.map(w => isRecord(w) ? w.id : '')];
   const unique = (items: unknown[]) => new Set(items).size === items.length;
+  if (value.slideshow !== undefined && (!wallpapersValid || !validSlideshow(value.slideshow, new Set(ids as string[]), value.appliedWallpaperId))) return false;
   return notesValid && tasksValid && wallpapersValid && unique(value.notes.map(n => n.id)) && unique(value.tasks.map(t => t.id)) && unique(ids) && value.favorites.every(id => typeof id === 'string' && ids.includes(id)) && unique(value.favorites) && typeof value.selectedWallpaperId === 'string' && ids.includes(value.selectedWallpaperId) && (value.appliedWallpaperId === null || (typeof value.appliedWallpaperId === 'string' && ids.includes(value.appliedWallpaperId))) && isRecord(value.settings) && typeof value.settings.alwaysOnTop === 'boolean' && typeof value.settings.launchAtLogin === 'boolean';
 }

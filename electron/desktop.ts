@@ -34,7 +34,6 @@ export class DesktopController {
   private inputQueue: Promise<unknown> = Promise.resolve();
   private menuTracking = false;
   private pendingFocus = new Set<Promise<unknown>>();
-  private lastFocus = { handle: '', at: 0 };
   private manipulations = new Map<string, ReturnType<typeof startSnapGesture>>();
 
   constructor(private getState: () => AppState, private load: (win: BrowserWindow, query: Record<string, string>) => Promise<void>, private persist: (action: Action) => Promise<unknown>, private changed: (status: DesktopStatus) => void) {
@@ -109,13 +108,12 @@ export class DesktopController {
   private async focusWidget(contents: WebContents) {
     const entry = this.identify(contents);
     if (this.menuTracking || !entry || entry.kind === 'wallpaper' || entry.win.isDestroyed()) return;
-    if (!entry.topmost && (this.lastFocus.handle !== entry.handle || Date.now() - this.lastFocus.at > 180)) {
-      this.lastFocus = { handle: entry.handle, at: Date.now() };
+    if (!entry.topmost) {
       const focus = this.input.focus(entry.handle);
       this.pendingFocus.add(focus);
       try { if(!await focus)return; } finally { this.pendingFocus.delete(focus); }
     }
-    if (!this.menuTracking && !entry.win.isDestroyed()) entry.win.webContents.focus();
+    if (!this.menuTracking && entry.attached && !entry.win.isDestroyed()) entry.win.webContents.focus();
   }
   private minimum(kind: Kind) { return minimum(kind==='note'||kind==='notes-empty'||kind==='wallpaper'?'notes':kind); }
   async setMenuTracking(active: boolean) {
@@ -135,7 +133,7 @@ export class DesktopController {
     if(packet.type==='outside'){entry.win.webContents.send('desktop:outside-press');return;}
     if(this.menuTracking)return;
     if(packet.type==='native-down'){await this.focusWidget(entry.win.webContents);return;}
-    if (packet.type === 'down' || packet.type === 'wheel') {
+    if (packet.type === 'down') {
       await this.focusWidget(entry.win.webContents);
       if (this.menuTracking || entry.win.isDestroyed()) return;
     }
@@ -234,10 +232,10 @@ export class DesktopController {
   sync(rebuild = false, reflow = false): Promise<void> {
     const result = this.pending.then(async () => {
       if (this.stopped) return;
-      if (rebuild) { await this.input.stop(); await this.releaseFocus(); this.destroyAll(); }
+      if (rebuild) { await this.input.stop(); this.destroyAll(); }
       const state = this.getState();
       if (state.settings.desktopEnabled === false) {
-        await this.input.stop(); await this.releaseFocus();
+        await this.input.stop();
         await Promise.all([...this.entries.values()].filter(e => e.kind !== 'wallpaper').map(e => finishWidgetExit(e.win)));
         this.destroyAll(); this.publish(); await this.refresh(); return;
       }
@@ -299,7 +297,6 @@ export class DesktopController {
         this.publish();
       } catch (error) {
         await this.input.stop();
-        await this.releaseFocus();
         this.destroyAll();
         this.publish(`未能嵌入 Windows 桌面：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -441,10 +438,6 @@ export class DesktopController {
     if (!entry.win.isDestroyed()) entry.win.destroy();
   }
   private destroyAll() { for (const entry of [...this.entries.values()]) this.destroy(entry); }
-  private async releaseFocus() {
-    const entry = [...this.entries.values()].find(e => !e.win.isDestroyed());
-    if (entry) await this.native('release-focus', entry.handle, String(process.pid)).catch(() => undefined);
-  }
   private async refresh() { if (process.platform === 'win32') await this.native('refresh').catch(() => undefined); }
   async stop() {
     this.stopped = true;
@@ -456,7 +449,6 @@ export class DesktopController {
     for (const timer of this.timers.values()) clearTimeout(timer);
     await this.pending;
     await this.input.stop();
-    await this.releaseFocus();
     this.destroyAll();
     await this.refresh();
   }

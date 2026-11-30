@@ -39,11 +39,6 @@ internal static class DesktopHost
     [DllImport("user32.dll")] private static extern IntPtr GetWindowDpiAwarenessContext(IntPtr window);
     [DllImport("kernel32.dll")] private static extern void SetLastError(uint error);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint first, uint second, bool attach);
-    [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr window);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
@@ -80,8 +75,8 @@ internal static class DesktopHost
     }
     private static bool FitsView(IntPtr view,int x,int y,int w,int h) {
         Rect r;if(!DesktopIconView(view) || !IsWindowVisible(view) || !GetWindowRect(view,out r) || x<r.Left || y<r.Top || x+w>r.Right || y+h>r.Bottom)return false;
-        // A child cannot be dragged beyond its parent. Use the wallpaper host on
-        // shells whose icon view doesn't span every monitor's usable desktop.
+        // A child cannot be dragged beyond its parent. Use the icon view's host
+        // instead when the view doesn't span every monitor's usable desktop.
         bool fits=true;bool ok=EnumDisplayMonitors(IntPtr.Zero,IntPtr.Zero,delegate(IntPtr m,IntPtr dc,IntPtr rect,IntPtr data){
             var info=new MonitorInfo{Size=Marshal.SizeOf(typeof(MonitorInfo))};
             fits=GetMonitorInfo(m,ref info) && info.Work.Left>=r.Left && info.Work.Top>=r.Top && info.Work.Right<=r.Right && info.Work.Bottom<=r.Bottom;return fits;
@@ -160,8 +155,10 @@ internal static class DesktopHost
             if (GetMonitorInfo(monitor, ref info)) { point.X = info.Monitor.Left; point.Y = info.Monitor.Top; width = info.Monitor.Right - info.Monitor.Left; height = info.Monitor.Bottom - info.Monitor.Top; }
         }
         if (parent != IntPtr.Zero) ScreenToClient(parent, ref point);
-        // The parent already defines the desktop layer; keep this app above older wallpaper children.
-        if (!SetWindowPos(window, IntPtr.Zero, point.X, point.Y, width, height, 0x0010 | 0x0020 | 0x0040)) throw new Win32Exception();
+        // On a raised desktop the widget shares a parent with the icon view. Keep
+        // it immediately *behind* that view, including on pin/unpin and reflow.
+        var after = !bottom && parent != IntPtr.Zero ? FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null) : IntPtr.Zero;
+        if (!SetWindowPos(window, after, point.X, point.Y, width, height, 0x0010 | 0x0020 | 0x0040)) throw new Win32Exception();
     }
 
     private static object Run(string[] args)
@@ -197,7 +194,10 @@ internal static class DesktopHost
             var hosts = Locate(true);
             int x=int.Parse(args[4]),y=int.Parse(args[5]),w=int.Parse(args[6]),h=int.Parse(args[7]);
             bool direct=args[3]=="drawer" && FitsView(hosts[2],x,y,w,h);
-            var parent = direct?hosts[2]:hosts[3];
+            // The wallpaper WorkerW can be WS_DISABLED: none of its children
+            // can take keyboard/IME focus. Place interactive cards in Explorer's
+            // icon host, one sibling below the icon view (see Place).
+            var parent = background ? hosts[3] : direct ? hosts[2] : hosts[1];
             if (parent == IntPtr.Zero) throw new InvalidOperationException("The wallpaper WorkerW layer could not be created.");
             ShowWindow(window, 0);
             var style = GetWindowLongPtr(window, -16).ToInt64();
@@ -206,15 +206,8 @@ internal static class DesktopHost
             SetWindowLongPtr(window, -16, new IntPtr((style & ~0x80000000L) | 0x40000000L));
             SetWindowLongPtr(window, -20, new IntPtr((extended & ~0x00040000L) | 0x00000080L));
             if(direct)try {AttachTo(window,parent);ClipWidget(window,w,h,Scale(window,args,8));}
-            catch(SystemException){direct=false;parent=hosts[3];}
+            catch(SystemException){direct=false;parent=hosts[1];}
             if(!direct){AttachTo(window,parent);SetWindowRgn(window,IntPtr.Zero,false);}
-            if (!background && !direct)
-            {
-                uint unused;
-                uint widgetThread = GetWindowThreadProcessId(window, out unused);
-                uint desktopThread = GetWindowThreadProcessId(parent, out unused);
-                AttachThreadInput(widgetThread, desktopThread, true);
-            }
             Place(window, parent, args, 4, background);
             if (GetParent(window) != parent) throw new InvalidOperationException("Desktop attachment did not succeed.");
             RedrawWindow(parent, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0080);
@@ -250,40 +243,7 @@ internal static class DesktopHost
             return Describe(window);
         }
         if (args[0] == "route-check") return DesktopInputBridge.CheckRoute(args[1], uint.Parse(args[2]), int.Parse(args[3]), int.Parse(args[4]));
-        if (args[0] == "focus")
-        {
-            var window = OwnedWindow(args[1], args[2]);
-            uint unused;
-            uint currentThread = GetCurrentThreadId();
-            uint targetThread = GetWindowThreadProcessId(window, out unused);
-            uint desktopThread = GetWindowThreadProcessId(FindWindow("Progman", null), out unused);
-            bool embedded = GetParent(window) != IntPtr.Zero;
-            if (embedded) AttachThreadInput(targetThread, desktopThread, true);
-            bool targetAttached = AttachThreadInput(currentThread, targetThread, true);
-            uint foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), out unused);
-            bool foregroundAttached = foregroundThread != 0 && foregroundThread != targetThread && AttachThreadInput(currentThread, foregroundThread, true);
-            try
-            {
-                SetForegroundWindow(embedded ? FindWindow("Progman", null) : window);
-                var renderer = FindWindowEx(window, IntPtr.Zero, "Chrome_RenderWidgetHostHWND", null);
-                SetFocus(renderer != IntPtr.Zero ? renderer : window);
-            }
-            finally
-            {
-                if (foregroundAttached) AttachThreadInput(currentThread, foregroundThread, false);
-                if (targetAttached) AttachThreadInput(currentThread, targetThread, false);
-            }
-            return new { focused = true };
-        }
-        if (args[0] == "release-focus")
-        {
-            var window = OwnedWindow(args[1], args[2]);
-            uint unused;
-            uint widgetThread = GetWindowThreadProcessId(window, out unused);
-            uint desktopThread = GetWindowThreadProcessId(FindWindow("Progman", null), out unused);
-            if (desktopThread != 0) AttachThreadInput(widgetThread, desktopThread, false);
-            return new { released = true };
-        }
+        if (args[0] == "focus") return new { focused = DesktopInputBridge.FocusWindow(OwnedWindow(args[1], args[2])) };
         if (args[0] == "arrange")
         {
             var window = OwnedWindow(args[1], args[2]);
@@ -337,7 +297,7 @@ internal static class DesktopHost
         Console.OutputEncoding = new UTF8Encoding(false);
         try {
             if(args.Length==2 && args[0]=="drawer-menu-host"){SetThreadDpiAwarenessContext(new IntPtr(-4));return DrawerContextMenu.Run(uint.Parse(args[1]));}
-            if (args.Length > 0 && args[0] == "bridge") return DesktopInputBridge.Run(uint.Parse(args[1]), handle => Run(new[]{"focus",handle,args[1]}));
+            if (args.Length > 0 && args[0] == "bridge") return DesktopInputBridge.Run(uint.Parse(args[1]));
             Console.WriteLine(new JavaScriptSerializer().Serialize(Run(args)));return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
