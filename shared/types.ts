@@ -88,6 +88,7 @@ export interface AppState {
   phoneSync?: PhoneSyncView;
   calendarDate?: string;
   wallpapers: Wallpaper[];
+  hiddenBuiltinWallpaperIds?: string[];
   favorites: string[];
   selectedWallpaperId: string;
   appliedWallpaperId: string | null;
@@ -127,6 +128,8 @@ export type Action =
   | { type: 'wallpaper:favorite'; id: string }
   | { type: 'wallpaper:select'; id: string }
   | { type: 'wallpaper:delete'; id: string }
+  | { type: 'wallpaper:deleteMany'; ids: string[] }
+  | { type: 'wallpaper:restoreBuiltIns' }
   | { type: 'settings:update'; changes: Partial<AppState['settings']> };
 
 export interface AppInfo { version: string; platform: string; dataPath: string; desktop: boolean; supportsLaunchAtLogin: boolean }

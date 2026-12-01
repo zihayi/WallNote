@@ -52,12 +52,29 @@ try {
   // Deliver actual pointer down/move/up events. In particular, holding over a
   // destination or hitting Escape must not save a move or accidentally open a file.
   const drag=async(from,to,cancel=false)=>{
+    await to.scrollIntoViewIfNeeded();
     const a=await from.boundingBox(),b=await to.boundingBox();
     await panel.mouse.move(a.x+a.width/2,a.y+a.height/2);await panel.mouse.down();
     await panel.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:8});await expect(to).toHaveAttribute('data-drop','over');
     if(cancel)await panel.keyboard.press('Escape');await panel.mouse.up();
   };
-  await create('工作');await create('归档');
+  await create('工作');
+  if(process.argv.includes('--screenshot')) {
+    const image=path.join(dir,'drawer-folders.png');await panel.locator('.file-drawer-panel').screenshot({path:image});console.log(`Drawer preview: ${image}`);
+  }
+  await create('归档');
+  const cards=await tabs.locator('[data-drawer-target]').evaluateAll(buttons=>buttons.map(b=>({name:b.title,rect:b.getBoundingClientRect().toJSON()})));
+  expect(cards.map(c=>c.name)).toEqual(['应用','文档','文件夹','其他','工作','归档']);
+  for (const [i,{rect}] of cards.entries()) {
+    expect(Math.abs(rect.width-cards[0].rect.width)).toBeLessThan(1);
+    expect([rect.y,rect.height]).toEqual([cards[0].rect.y,cards[0].rect.height]);
+    if(i)expect(rect.x).toBeGreaterThanOrEqual(cards[i-1].rect.right-0.5);
+  }
+  const pin=panel.getByRole('button',{name:'置顶文件抽屉',exact:true});
+  for(const pinned of [true,false]) {
+    await pin.click();await expect(pin).toHaveAttribute('aria-pressed',String(pinned));await expect(pin).toHaveAttribute('aria-busy','false');
+    await expect(tab('其他')).toHaveAttribute('aria-pressed','true');await expect(tile).toBeVisible();
+  }
   // Pickup by keyboard uses the same targets; Escape without a drop keeps the item in place.
   await tile.press('Space');await expect(tab('工作')).toBeFocused();await panel.keyboard.press('Tab');await expect(tab('归档')).toBeFocused();
   await panel.keyboard.press('Enter');await expect(tile).toHaveCount(0);await tab('归档').click();

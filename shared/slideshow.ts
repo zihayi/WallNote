@@ -46,9 +46,10 @@ function replaceLists(s: AppState, lists: WallpaperPlaylist[]): AppState {
   return { ...s, appliedWallpaperId: current, slideshow: { lists, activeId: active?.wallpaperIds.length ? active.id : null, playing: !!active?.wallpaperIds.length && old.playing } };
 }
 
-export function removePlaylistWallpaper(s: AppState, id: string): AppState {
-  if (!s.slideshow?.lists.some(l => l.wallpaperIds.includes(id))) return s;
-  return replaceLists(s, s.slideshow.lists.map(l => l.wallpaperIds.includes(id) ? { ...l, wallpaperIds: l.wallpaperIds.filter(w => w !== id) } : l));
+export function removePlaylistWallpapers(s: AppState, removed: ReadonlySet<string>): AppState {
+  const affected = (l: WallpaperPlaylist) => l.wallpaperIds.some(id => removed.has(id));
+  if (!s.slideshow?.lists.some(affected)) return s;
+  return replaceLists(s, s.slideshow.lists.map(l => affected(l) ? { ...l, wallpaperIds: l.wallpaperIds.filter(id => !removed.has(id)) } : l));
 }
 
 export function reducePlaylist(s: AppState, a: PlaylistAction): AppState {

@@ -26,6 +26,11 @@
 .app-shell .tabs > button { font-size:12px; }
 .app-shell .wallpaper-card { border:0; border-radius:0; box-shadow:none; background:none; }
 .app-shell .wallpaper-image-wrap { aspect-ratio:16/9; border-radius:9px; overflow:hidden; }
+.library-select-all { display:flex; align-items:center; gap:5px; padding-bottom:12px; white-space:nowrap; color:var(--ink); font-size:12px; }
+.library-check { position:absolute; top:10px; right:10px; display:grid; place-items:center; width:21px; height:21px; border-radius:6px; color:white; background:#ffffffe0; border:1px solid #68827480; }
+.wallpaper-image-button[aria-checked=true] .library-check { background:#477c66; border-color:#fff; }
+.wallpaper-image-button[role=checkbox] { aspect-ratio:16/9; }
+.wallpaper-image-button[role=checkbox]:is(:focus-visible,[aria-checked=true]) { outline:2px solid #477c66; outline-offset:-2px; }
 .app-shell .wallpaper-card-info { padding:11px 1px 6px; }
 .app-shell .wallpaper-card-info h3 { font-size:14px; color:var(--ink); font-weight:550; }
 .app-shell .wallpaper-preview-modal .modal-footer .icon-button { margin-right:auto; }

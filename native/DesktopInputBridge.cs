@@ -47,7 +47,7 @@ internal static class DesktopInputBridge {
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 
     public sealed class Target { public string handle; public double scale = 1; public bool pinned; internal IntPtr Window; }
-    public sealed class Command { public string op, handle; public Target[] windows; public int id; public uint pid; }
+    public sealed class Command { public string op, handle, layer; public Target[] windows; public int id, x, y, width, height; public uint pid; public double scale; }
     private const uint Move=0x200, LeftDown=0x201, LeftUp=0x202, RightDown=0x204, RightUp=0x205, Wheel=0x20A, Wake=0x8001;
     private static readonly HookProc Callback = HandleMouse;
     private static readonly BlockingCollection<object> Output = new BlockingCollection<object>();
@@ -219,7 +219,7 @@ internal static class DesktopInputBridge {
         }
         return GetGUIThreadInfo(0, ref info) && (info.Focus == window || IsChild(window, info.Focus));
     }
-    public static int Run(uint owner) {
+    public static int Run(uint owner, Action<Command> changeLayer) {
         Owner=owner;LoopThread=GetCurrentThreadId();SetThreadDpiAwarenessContext(new IntPtr(-4));
         Message msg;PeekMessage(out msg,IntPtr.Zero,0,0,0); // Create the thread message queue before reading stdin.
         var writer=new Thread(delegate(){var json=new JavaScriptSerializer();try{foreach(var item in Output.GetConsumingEnumerable())Console.WriteLine(json.Serialize(item));}catch{PostThreadMessage(LoopThread,0x12,UIntPtr.Zero,IntPtr.Zero);}}){IsBackground=true};
@@ -231,15 +231,17 @@ internal static class DesktopInputBridge {
                     var c=json.Deserialize<Command>(line);
                     if(c.op=="menu"){MenuPid=c.pid;continue;}
                     if(c.op=="targets"){Updates.Enqueue(c.windows);PostThreadMessage(LoopThread,Wake,UIntPtr.Zero,IntPtr.Zero);continue;}
-                    bool ok=false;
-                    try {
+                    bool ok=false; string error=null;
+                     try {
+                        // Run on the command reader, never inside the low-level input hook.
+                        if(c.op=="layer") { changeLayer(c); ok=true; }
                         if(c.op=="focus") {
                             var h=new IntPtr(long.Parse(c.handle));
                             if(Owned(h) && Embedded(h) && !InMenu())ok=FocusWindow(h);
                         }
                         if(c.op=="check") ok=Array.TrueForAll(c.windows,delegate(Target t){var h=new IntPtr(long.Parse(t.handle));return Owned(h) && (t.pinned?GetParent(h)==IntPtr.Zero:Embedded(h));});
-                    } catch { ok=false; }
-                    Output.Add(new { reply=c.id,ok=ok });
+                    } catch(Exception e) { ok=false; if(c.op=="layer")error=e.Message; }
+                    Output.Add(new { reply=c.id,ok=ok,error=error });
                 }
             } finally { PostThreadMessage(LoopThread,0x12,UIntPtr.Zero,IntPtr.Zero); }
         }){IsBackground=true};reader.Start();

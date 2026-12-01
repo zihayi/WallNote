@@ -142,11 +142,13 @@ internal static class DesktopHost
         if(GetParent(window)!=parent)throw new InvalidOperationException("Desktop attachment did not succeed.");
     }
 
-    private static void Place(IntPtr window, IntPtr parent, string[] args, int offset, bool bottom)
-    {
-        var point = new Point { X = int.Parse(args[offset]), Y = int.Parse(args[offset + 1]) };
-        int width = int.Parse(args[offset + 2]), height = int.Parse(args[offset + 3]);
+    private static void CheckSize(int width, int height) {
         if (width < 1 || height < 1 || width > 32000 || height > 32000) throw new ArgumentException("Invalid window size.");
+    }
+    private static void Place(IntPtr window, IntPtr parent, int x, int y, int width, int height, bool bottom)
+    {
+        var point = new Point { X = x, Y = y };
+        CheckSize(width, height);
         if (bottom)
         {
             // DIP rounding at 125/150% scaling otherwise leaves a one-pixel seam between displays.
@@ -159,6 +161,50 @@ internal static class DesktopHost
         // it immediately *behind* that view, including on pin/unpin and reflow.
         var after = !bottom && parent != IntPtr.Zero ? FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null) : IntPtr.Zero;
         if (!SetWindowPos(window, after, point.X, point.Y, width, height, 0x0010 | 0x0020 | 0x0040)) throw new Win32Exception();
+    }
+
+    private static IntPtr Dock(IntPtr window, IntPtr[] hosts, string layer, int x, int y, int w, int h, double scale) {
+        CheckSize(w,h);
+        bool background=layer=="wallpaper", direct=layer=="drawer" && FitsView(hosts[2],x,y,w,h);
+        // Interactive cards need the input-capable icon host, not the disabled wallpaper WorkerW.
+        var parent=background ? hosts[3] : direct ? hosts[2] : hosts[1];
+        if(parent==IntPtr.Zero)throw new InvalidOperationException("Desktop host is unavailable.");
+        ShowWindow(window,0);
+        var style=GetWindowLongPtr(window,-16).ToInt64();
+        var extended=GetWindowLongPtr(window,-20).ToInt64();
+        SetWindowPos(window,new IntPtr(-2),0,0,0,0,0x0010|0x0001|0x0002);
+        SetWindowLongPtr(window,-16,new IntPtr((style & ~0x80000000L) | 0x40000000L));
+        SetWindowLongPtr(window,-20,new IntPtr((extended & ~0x00040000L) | 0x00000080L));
+        if(direct)try {AttachTo(window,parent);ClipWidget(window,w,h,scale);}
+        catch(SystemException){direct=false;parent=hosts[1];}
+        if(!direct){AttachTo(window,parent);SetWindowRgn(window,IntPtr.Zero,false);}
+        Place(window,parent,x,y,w,h,background);
+        if(GetParent(window)!=parent)throw new InvalidOperationException("Desktop attachment did not succeed.");
+        RedrawWindow(parent,IntPtr.Zero,IntPtr.Zero,0x0001|0x0080);
+        return parent;
+    }
+
+    private static void Float(IntPtr window, int x, int y, int w, int h, double scale) {
+        CheckSize(w,h);
+        ShowWindow(window,0);
+        SetLastError(0); var parent=SetParent(window,IntPtr.Zero); int error=Marshal.GetLastWin32Error();
+        if(parent==IntPtr.Zero && error!=0)throw new Win32Exception(error);
+        var style=GetWindowLongPtr(window,-16).ToInt64();
+        SetWindowLongPtr(window,-16,new IntPtr((style & ~0x40000000L) | 0x80000000L));
+        if(GetParent(window)!=IntPtr.Zero)throw new InvalidOperationException("Could not detach widget.");
+        ClipWidget(window,w,h,scale);
+        // Reveal only at the saved floating bounds, never at the former child coordinates.
+        if(!SetWindowPos(window,new IntPtr(-1),x,y,w,h,0x0010|0x0020|0x0040))throw new Win32Exception();
+    }
+
+    private static void ChangeWidgetLayer(DesktopInputBridge.Command c, string owner) {
+        if((c.layer!="floating" && c.layer!="drawer" && c.layer!="widget") || !(c.scale>0 && c.scale<=12))throw new ArgumentException("Invalid widget layer.");
+        var previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            var window=OwnedWindow(c.handle,owner);
+            if(c.layer=="floating")Float(window,c.x,c.y,c.width,c.height,c.scale);
+            else Dock(window,Locate(false),c.layer,c.x,c.y,c.width,c.height,c.scale);
+        } finally { if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous); }
     }
 
     private static object Run(string[] args)
@@ -190,34 +236,15 @@ internal static class DesktopHost
         {
             if (args.Length != 8 && args.Length != 9) throw new ArgumentException("attach requires handle owner layer x y width height [scale]");
             var window = OwnedWindow(args[1], args[2]);
-            bool background = args[3] == "wallpaper";
             var hosts = Locate(true);
-            int x=int.Parse(args[4]),y=int.Parse(args[5]),w=int.Parse(args[6]),h=int.Parse(args[7]);
-            bool direct=args[3]=="drawer" && FitsView(hosts[2],x,y,w,h);
-            // The wallpaper WorkerW can be WS_DISABLED: none of its children
-            // can take keyboard/IME focus. Place interactive cards in Explorer's
-            // icon host, one sibling below the icon view (see Place).
-            var parent = background ? hosts[3] : direct ? hosts[2] : hosts[1];
-            if (parent == IntPtr.Zero) throw new InvalidOperationException("The wallpaper WorkerW layer could not be created.");
-            ShowWindow(window, 0);
-            var style = GetWindowLongPtr(window, -16).ToInt64();
-            var extended = GetWindowLongPtr(window, -20).ToInt64();
-            SetWindowPos(window, new IntPtr(-2), 0, 0, 0, 0, 0x0010 | 0x0001 | 0x0002);
-            SetWindowLongPtr(window, -16, new IntPtr((style & ~0x80000000L) | 0x40000000L));
-            SetWindowLongPtr(window, -20, new IntPtr((extended & ~0x00040000L) | 0x00000080L));
-            if(direct)try {AttachTo(window,parent);ClipWidget(window,w,h,Scale(window,args,8));}
-            catch(SystemException){direct=false;parent=hosts[1];}
-            if(!direct){AttachTo(window,parent);SetWindowRgn(window,IntPtr.Zero,false);}
-            Place(window, parent, args, 4, background);
-            if (GetParent(window) != parent) throw new InvalidOperationException("Desktop attachment did not succeed.");
-            RedrawWindow(parent, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0080);
+            var parent=Dock(window,hosts,args[3],int.Parse(args[4]),int.Parse(args[5]),int.Parse(args[6]),int.Parse(args[7]),Scale(window,args,8));
             return new { attached = true, layer = args[3], window = Describe(window), host = Describe(parent), iconView = Describe(hosts[2]) };
         }
         if (args[0] == "position")
         {
             var window = OwnedWindow(args[1], args[2]);
             var parent = GetParent(window);
-            Place(window, parent, args, 3, false);
+            Place(window,parent,int.Parse(args[3]),int.Parse(args[4]),int.Parse(args[5]),int.Parse(args[6]),false);
             if (parent == IntPtr.Zero || DesktopIconView(parent)) ClipWidget(window, int.Parse(args[5]), int.Parse(args[6]), Scale(window, args, 7));
             return Describe(window);
         }
@@ -234,12 +261,7 @@ internal static class DesktopHost
         {
             var window = OwnedWindow(args[1], args[2]);
             Rect rect; GetWindowRect(window, out rect);
-            ShowWindow(window, 0);
-            SetParent(window, IntPtr.Zero);
-            var style = GetWindowLongPtr(window, -16).ToInt64();
-            SetWindowLongPtr(window, -16, new IntPtr((style & ~0x40000000L) | 0x80000000L));
-            ClipWidget(window, rect.Right - rect.Left, rect.Bottom - rect.Top, Scale(window, args, 3));
-            if (!SetWindowPos(window, new IntPtr(-1), rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, 0x0010 | 0x0020 | 0x0040)) throw new Win32Exception();
+            Float(window,rect.Left,rect.Top,rect.Right-rect.Left,rect.Bottom-rect.Top,Scale(window,args,3));
             return Describe(window);
         }
         if (args[0] == "route-check") return DesktopInputBridge.CheckRoute(args[1], uint.Parse(args[2]), int.Parse(args[3]), int.Parse(args[4]));
@@ -297,7 +319,7 @@ internal static class DesktopHost
         Console.OutputEncoding = new UTF8Encoding(false);
         try {
             if(args.Length==2 && args[0]=="drawer-menu-host"){SetThreadDpiAwarenessContext(new IntPtr(-4));return DrawerContextMenu.Run(uint.Parse(args[1]));}
-            if (args.Length > 0 && args[0] == "bridge") return DesktopInputBridge.Run(uint.Parse(args[1]));
+            if (args.Length > 0 && args[0] == "bridge") return DesktopInputBridge.Run(uint.Parse(args[1]), c=>ChangeWidgetLayer(c,args[1]));
             Console.WriteLine(new JavaScriptSerializer().Serialize(Run(args)));return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }

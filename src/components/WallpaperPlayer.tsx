@@ -2,15 +2,14 @@ import { useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, Images, Layers3, ListMusic, Pause, Pencil, Play, Plus, Repeat2, SkipBack, SkipForward, Trash2, X } from 'lucide-react';
 import type { AppState, Wallpaper } from '../../shared/types';
 import { emptySlideshow, intervalLabel, intervals, type PlaylistAction } from '../../shared/slideshow';
-import { allWallpapers, builtInWallpapers, thumbnailURL, wallpaperURL } from '../../shared/wallpapers';
+import { allWallpapers, thumbnailURL, wallpaperURL } from '../../shared/wallpapers';
 import { api, errorMessage, isDesktop } from '../api';
 import { Modal } from './Modal';
 import { PlaylistPicker } from './PlaylistPicker';
 import './wallpaper-player.css';
 
 function CoverStack({ covers, empty }: { covers: Wallpaper[]; empty: boolean }) {
-  const images = empty ? builtInWallpapers.slice(0,3) : covers;
-  return <div className={`deck-stack${empty ? ' empty' : ''}`} aria-hidden="true">{images.slice(0,3).map((w,i) =>
+  return <div className={`deck-stack${empty ? ' empty' : ''}`} aria-hidden="true">{covers.slice(0,3).map((w,i) =>
     <div className={`deck-sheet sheet-${i}`} key={w.id}><img alt="" draggable={false} src={i === 0 && !empty ? wallpaperURL(w) : thumbnailURL(w)}/></div>)}</div>;
 }
 
@@ -66,7 +65,7 @@ export function WallpaperPlayer({state,available,onBack}: {state:AppState;availa
     <div className="page-heading deck-heading"><div><div className="deck-kicker">WALLNOTE <span/> WALLPAPER PLAYER</div><h1>壁纸播放器</h1></div><button className="button" disabled={busy} onClick={() => open('new')}><Plus size={15}/>新建播放列表</button></div>
     <div className="deck-layout">
       <div className="deck-stage"><div className="deck-stage-label"><Layers3 size={15}/> 叠页预览 <span>{String(rows.length ? index + 1 : 0).padStart(2,'0')} / {String(rows.length).padStart(2,'0')}</span></div>
-        <CoverStack covers={cards} empty={!current}/>
+        <CoverStack covers={current ? cards : [...library.values()].slice(0,3)} empty={!current}/>
         <div className="deck-caption"><span>{playing && available ? '正在播放' : '列表预览'}</span><h2 title={current?.name}>{current?.name ?? '等待第一张壁纸'}</h2><p>{cards.length > 1 ? `下一张 · ${cards[1].name}` : current ? '单张壁纸 · 持续显示' : '把喜欢的画面放进一份列表'}</p></div>
         <div className="deck-transport"><button aria-label="上一张壁纸" title="上一张" disabled={!available || !isActive || rows.length < 2 || busy} onClick={() => void command({type:'playlist:step',id:list.id,direction:-1})}><SkipBack size={18}/></button>
           <button className="deck-play" disabled={busy || !current || (!playing && !available)} onClick={() => void command(playing ? {type:'playlist:pause'} : {type:'playlist:play',id:list.id})}>{playing ? <Pause size={17}/> : <Play size={17}/>} {playing ? '暂停连播' : '播放此列表'}</button>

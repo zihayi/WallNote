@@ -44,10 +44,29 @@ describe('state integrity', () => {
     state.selectedWallpaperId = 'custom'; state.appliedWallpaperId = 'custom'; state.favorites.push('custom');
     const next = reduceState(state, { type: 'wallpaper:delete', id: 'custom' });
     expect(next.selectedWallpaperId).toBe('mist');
-    expect(next.appliedWallpaperId).toBeNull();
+    expect(next.appliedWallpaperId).toBe('mist');
     expect(next.favorites).not.toContain('custom');
     expect(allWallpapers(next)).toEqual(builtInWallpapers);
     expect(isValidState(next)).toBe(true);
+  });
+
+  it('removes multiple built-ins across active playlists, restores the catalog and protects the last image', () => {
+    let s = createInitialState();
+    s = reduceState(s, { type:'playlist:create', id:'a', name:'a' });
+    s = reduceState(s, { type:'playlist:update', id:'a', changes:{wallpaperIds:['mist','coast','bamboo']} });
+    s = reduceState(s, { type:'playlist:play', id:'a' });
+    s = reduceState(s, { type:'wallpaper:deleteMany', ids:['mist','coast'] });
+    expect(allWallpapers(s).map(w => w.id)).not.toContain('mist');
+    expect(s).toMatchObject({ appliedWallpaperId:'bamboo', favorites:[], slideshow:{playing:true, lists:[{wallpaperIds:['bamboo']}]} });
+    expect(isValidState(JSON.parse(JSON.stringify(s)))).toBe(true);
+    expect(isValidState({...s,selectedWallpaperId:'mist'})).toBe(false);
+    expect(isValidState({...s,hiddenBuiltinWallpaperIds:['unknown']})).toBe(false);
+    expect(() => reduceState(s,{type:'wallpaper:deleteMany',ids:allWallpapers(s).map(w=>w.id)})).toThrow(/至少/);
+    expect(() => reduceState(s,{type:'wallpaper:deleteMany',ids:['dusk','missing']})).toThrow();
+    const restored = reduceState(s,{type:'wallpaper:restoreBuiltIns'});
+    expect(allWallpapers(restored)).toEqual(builtInWallpapers);
+    expect(restored.appliedWallpaperId).toBe('bamboo');
+    expect(restored.slideshow).toBe(s.slideshow);
   });
 
   it('rejects malformed backups, duplicate IDs, and path traversal', () => {

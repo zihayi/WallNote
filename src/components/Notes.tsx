@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Eye, EyeOff, Monitor, Plus, StickyNote, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Eye, EyeOff, Monitor, Plus, StickyNote, Trash2 } from 'lucide-react';
 import { createNote, noteColors } from '../../shared/state';
 import type { Action, AppState, Note, NoteColor } from '../../shared/types';
 import { api, errorMessage } from '../api';
@@ -68,10 +68,10 @@ export function NoteEditor({ note, onSave, onClose }: { note: Note | null; onSav
 }
 
 export function NoteSelector({ notes, value = '', disabled = false, onSelect }: { notes: Note[]; value?: string; disabled?: boolean; onSelect: (id: string) => void }) {
-  return <div className="note-selection"><select aria-label="选择便签" value={value} disabled={disabled || !notes.length} onChange={event => onSelect(event.target.value)}>
+  return <div className={value?'note-selection inline-picker':'note-selection'}><select aria-label="选择便签" title="选择便签" value={value} disabled={disabled || !notes.length} onChange={event => onSelect(event.target.value)}>
     {!value && <option value="" disabled>{notes.length ? '按标题选择便签' : '暂无便签'}</option>}
     {notes.map((note, index) => <option key={note.id} value={note.id}>{note.title.trim() || `无标题便签 ${index + 1}`}{note.title.trim() && notes.some(item => item.id !== note.id && item.title.trim() === note.title.trim()) ? ` (${index + 1})` : ''}</option>)}
-  </select><span>{notes.length} 张</span></div>;
+  </select>{value?<ChevronDown size={14} aria-hidden="true"/>:<span>{notes.length} 张</span>}</div>;
 }
 
 export function FloatingNote({ note, state, desktop = true }: { note: Note; state: AppState; desktop?: boolean }) {
@@ -156,8 +156,8 @@ export function FloatingNote({ note, state, desktop = true }: { note: Note; stat
     <button className="icon-button" aria-label="新建便签" title="新建便签" disabled={disabled} onClick={() => void run({ type: 'note:add', note: { ...createNote(), title: '新建便签', pinned: true } })}><Plus size={15} /></button>
     <button className="icon-button danger-hover" aria-label="删除当前便签" title="删除当前便签" disabled={disabled} onClick={() => setConfirmDelete(true)}><Trash2 size={14} /></button>
   </>}>
-    <NoteSelector notes={state.notes} value={note.id} disabled={disabled || confirmDelete} onSelect={id => void run({ type: 'note:selectDesktop', id })} />
-    <input aria-label="便签标题" placeholder="无标题便签" value={draft.title} maxLength={120} disabled={disabled} onFocus={() => setFocusedField('title')} onPointerDown={() => setFocusedField('title')} onChange={event => change('title', event.target.value)} onBlur={() => { setFocusedField(null); void flush(); }} />
+    <div className="note-title-row"><input aria-label="便签标题" placeholder="无标题便签" value={draft.title} maxLength={120} disabled={disabled} onFocus={() => setFocusedField('title')} onPointerDown={() => setFocusedField('title')} onChange={event => change('title', event.target.value)} onBlur={() => { setFocusedField(null); void flush(); }} />
+      <NoteSelector notes={state.notes} value={note.id} disabled={disabled || confirmDelete} onSelect={id => void run({ type: 'note:selectDesktop', id })} /></div>
     <NoteBody content={draft.content} images={note.images} disabled={disabled} onTextChange={value => change('content', value)} onImagesChange={images => run({ type: 'note:update', id: note.id, changes: { images } })} onImportingChange={setImporting} onError={setError} textareaProps={{ onFocus: () => setFocusedField('content'), onPointerDown: () => setFocusedField('content'), onBlur: () => { setFocusedField(null); void flush(); } }} />
     {confirmDelete && <div className="note-delete-confirm" role="alertdialog" aria-label="删除便签"><p>删除「{draft.title || '无标题便签'}」及其中的图片？</p><div><button className="button small" disabled={disabled} onClick={() => setConfirmDelete(false)}>取消</button><button className="button danger small" disabled={disabled} onClick={() => void run({ type: 'note:delete', id: note.id })}>确认删除便签</button></div></div>}
     {error && <div className="floating-error" role="alert">{error}</div>}

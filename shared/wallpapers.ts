@@ -17,10 +17,10 @@ export const builtInWallpapers:Wallpaper[] = [
   art('contours','潮汐线','靛蓝曲线','abstract',['#233b5b','#64899c','#aac6c4']),
 ];
 
-export const allWallpapers = (state:AppState) => [...builtInWallpapers,...state.wallpapers];
+export const allWallpapers = (state:AppState) => [...builtInWallpapers.filter(w=>!state.hiddenBuiltinWallpaperIds?.includes(w.id)),...state.wallpapers];
 export function currentWallpaper(state:AppState, preview=false) {
-  const find=(id:string|null)=>builtInWallpapers.find(w=>w.id===id) ?? state.wallpapers.find(w=>w.id===id);
-  return (!preview && find(state.appliedWallpaperId)) || find(state.selectedWallpaperId) || builtInWallpapers[0];
+  const library=allWallpapers(state), find=(id:string|null)=>library.find(w=>w.id===id);
+  return (!preview && find(state.appliedWallpaperId)) || find(state.selectedWallpaperId) || library[0];
 }
 export function wallpaperURL(w:Wallpaper) { return w.category==='imported'?`wallnote://image/${w.id}`:`./wallpapers/${w.file}`; }
 export function thumbnailURL(w:Wallpaper) { return w.category==='imported'?wallpaperURL(w):`./wallpapers/${w.id}-thumb.jpg`; }

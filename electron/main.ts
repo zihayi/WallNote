@@ -300,6 +300,7 @@ function validateAction(value: unknown): asserts value is Action {
     'playlist:create': ['type','id','name'], 'playlist:update': ['type','id','changes'], 'playlist:delete': ['type','id'],
     'playlist:play': ['type','id'], 'playlist:step': ['type','id','direction'], 'playlist:pause': ['type'],
     'wallpaper:favorite': ['type', 'id'], 'wallpaper:select': ['type', 'id'], 'wallpaper:delete': ['type', 'id'], 'settings:update': ['type', 'changes'],
+    'wallpaper:deleteMany': ['type','ids'], 'wallpaper:restoreBuiltIns': ['type'],
   };
   const keys = allowed[value.type];
   if (value.type === 'layout:apply' && (!validModuleList(action.ids) || !validFrames(action.frames))) throw new Error('无效的模块布局。');
@@ -312,8 +313,7 @@ function validateAction(value: unknown): asserts value is Action {
     if (!action.changes || typeof action.changes !== 'object' || Array.isArray(action.changes) || Object.keys(action.changes).some(k => !fields.includes(k))) throw new Error('无效的修改参数');
   }
   if (value.type === 'task:update' && typeof action.text !== 'string') throw new Error('无效的任务内容');
-  if (value.type === 'wallpaper:delete' && builtInWallpapers.some(w => w.id === action.id)) throw new Error('内置壁纸不能删除');
-  if (value.type.startsWith('wallpaper:') && !allWallpapers(store.state).some(w => w.id === action.id)) throw new Error('找不到这张壁纸');
+  if (value.type.startsWith('wallpaper:') && 'id' in action && !allWallpapers(store.state).some(w => w.id === action.id)) throw new Error('找不到这张壁纸');
 }
 
 function installIPC(): void {
@@ -396,7 +396,7 @@ function installIPC(): void {
     if (editor && !plannerEditor.allows(input)) throw new Error('编辑窗口只能操作当前日程。');
     if (quitting) throw new Error('正在退出，请稍后重新打开。');
     const widget = desktop.identify(event.sender);
-    if (input.type === 'layout:apply' || input.type.startsWith('playlist:')) trusted(event, true);
+    if (input.type === 'layout:apply' || input.type.startsWith('playlist:') || input.type.startsWith('wallpaper:')) trusted(event, true);
     if(widget && !widgetAllows(widget.kind,widget.key,input))throw new Error('此操作不属于当前桌面模块。');
     if (input.type === 'event:update' && phoneSync.isPhoneEvent(input.id)) return phoneSync.updatePhone(input.id, input.changes, input.expectedRevision).then(() => rendererState(event.sender));
     if (input.type === 'event:delete' && (phoneSync.isPhoneEvent(input.id) || phoneSync.isLinked(input.id))) throw new Error('此日程来自手机或已关联手机，当前版本不支持删除手机日程。');
@@ -415,10 +415,14 @@ function installIPC(): void {
       const rearrange = slotsChanged || input.type === 'layout:apply';
       if (slotsChanged && !validSlots(next.settings.moduleSlots)) throw new Error('模块布局无效。');
       await store.save(next);
-      if (input.type === 'wallpaper:delete') {
-        // Imported files are app-owned copies; the original image is never removed.
-        await fs.unlink(path.join(imageDir, `${input.id}.jpg`)).catch(() => undefined);
-        await wallpaperCache.remove(input.id);
+      if (input.type === 'wallpaper:delete' || input.type === 'wallpaper:deleteMany') {
+        // Only committed, app-owned imports are unlinked. Built-in assets stay in the bundle.
+        const removed = new Set(input.type === 'wallpaper:delete' ? [input.id] : input.ids);
+        const retained = new Set(next.wallpapers.map(w => w.file.toLowerCase()));
+        for (const w of before.wallpapers.filter(w => removed.has(w.id))) {
+          if (!retained.has(w.file.toLowerCase())) await fs.unlink(path.join(imageDir, w.file)).catch(() => undefined);
+          await wallpaperCache.remove(w.id);
+        }
       }
       if(next.settings!==before.settings || (next.notes!==before.notes && activeDesktopNote(next)?.id!==activeDesktopNote(before)?.id))await desktop.sync(false,rearrange);
       broadcast();
@@ -522,7 +526,7 @@ function installIPC(): void {
     if (result.canceled || !result.filePath) return false;
     await serial(async () => {
       // Wallpaper files are excluded; note images travel with the portable snapshot.
-      const snapshot: AppState = { ...store.state, drawerFolders: undefined, slideshow: undefined, wallpapers: [], favorites: store.state.favorites.filter(id => builtInWallpapers.some(w => w.id === id)), selectedWallpaperId: 'mist', appliedWallpaperId: null };
+      const snapshot: AppState = { ...store.state, hiddenBuiltinWallpaperIds: undefined, drawerFolders: undefined, slideshow: undefined, wallpapers: [], favorites: store.state.favorites.filter(id => builtInWallpapers.some(w => w.id === id)), selectedWallpaperId: 'mist', appliedWallpaperId: null };
       await fs.writeFile(result.filePath!, JSON.stringify(snapshot, null, 2), 'utf8');
     });
     return true;

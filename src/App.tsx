@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, CalendarDays, Check, CheckCheck, CheckCircle2, ChevronRight, CircleHelp, FolderOpen, Heart, Image, LayoutDashboard, Loader2, Maximize2, Minus, Monitor, PanelTop, Pin, Plus, Search, Settings, ShieldCheck, SlidersHorizontal, StickyNote, Trash2, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, CalendarDays, CheckCheck, CheckCircle2, ChevronRight, CircleHelp, FolderOpen, Heart, Image, LayoutDashboard, Loader2, Maximize2, Minus, Monitor, PanelTop, Pin, Plus, Search, Settings, ShieldCheck, SlidersHorizontal, StickyNote, Trash2, X } from 'lucide-react';
 import type { Action, AppInfo, DesktopCommand, DesktopStatus, Note, Page, Wallpaper } from '../shared/types';
 import { allWallpapers } from '../shared/state';
 import { calendarEvents, dateKey } from '../shared/calendar';
@@ -11,7 +11,8 @@ import { PlannerWorkspace } from './components/Desktop';
 import { CalendarPanel, HourlySchedule } from './components/Planner';
 import { PhoneSettings } from './components/PhoneSettings';
 import { PhoneSyncEntry, useManagerLink } from './components/PhoneSyncEntry';
-import { GitPullRequest, Layers3 } from 'lucide-react';
+import { GitPullRequest } from 'lucide-react';
+import { WallpaperLibrary } from './components/WallpaperLibrary';
 import { SlideshowSettings, WallpaperPlayer } from './components/WallpaperPlayer';
 import { CommunityPage, ModuleLayout } from './components/Community';
 import { LayoutButton } from './components/LayoutStudio';
@@ -52,7 +53,6 @@ export default function App() {
   const [toast, setToast] = useState<{ message: string; error: boolean; id: number } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [wallpaperFilter, setWallpaperFilter] = useState('all');
   const [playerOpen, setPlayerOpen] = useState(false);
   const openPlayer = () => { setPlayerOpen(true); setPage('wallpapers'); };
   const [noteFilter, setNoteFilter] = useState('all');
@@ -97,12 +97,6 @@ export default function App() {
     catch (error) { notify(errorMessage(error), true); }
     finally { setBusy(''); }
   }
-  async function importWallpapers() {
-    setBusy('import');
-    try { const result = await api.importWallpapers(); if (result.count) { setWallpaperFilter('imported'); setPlayerOpen(false); setPage('wallpapers'); notify(`已导入 ${result.count} 张壁纸`); } }
-    catch (error) { notify(errorMessage(error), true); }
-    finally { setBusy(''); }
-  }
   async function applyWallpaper(wallpaper: Wallpaper) {
     setBusy('apply');
     try { await api.applyWallpaper(wallpaper.id); notify(`已应用壁纸：${wallpaper.name}`); setPreview(null); }
@@ -124,7 +118,6 @@ export default function App() {
   const wallpapers = allWallpapers(state);
   const unfinished = state.tasks.filter(task => !task.completed);
   const completed = state.tasks.length - unfinished.length;
-  const visibleWallpapers = page==='wallpapers'?wallpapers.filter(w => wallpaperFilter === 'all' || (wallpaperFilter === 'favorites' ? state.favorites.includes(w.id) : w.category === wallpaperFilter)):[];
   const visibleNotes = page==='notes'?state.notes.filter(n => noteFilter === 'all' || n.pinned).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)):[];
   const visibleTasks = page==='tasks'?state.tasks.filter(t => taskFilter === 'all' || (taskFilter === 'active' ? !t.completed : taskFilter === 'completed' ? t.completed : t.priority && !t.completed)).sort((a,b)=>taskSort==='priority'?Number(a.completed)-Number(b.completed)||Number(b.priority)-Number(a.priority):Date.parse(b.createdAt)-Date.parse(a.createdAt)):[];
   const normalizedQuery = searchOpen && query.trim().toLocaleLowerCase();
@@ -159,16 +152,7 @@ export default function App() {
         </>}
 
         {page === 'wallpapers' && playerOpen && <WallpaperPlayer state={state} available={isDesktop && desktopStatus.active && desktopStatus.enabled} onBack={() => setPlayerOpen(false)}/>}
-        {page === 'wallpapers' && !playerOpen && <>
-          <div className="page-heading"><h1>壁纸库</h1><div className="workspace-tools"><button className="button" onClick={openPlayer}><Layers3 size={16}/>壁纸播放器</button><button className="button primary" disabled={!!busy} onClick={() => void importWallpapers()}>{busy === 'import' ? <Loader2 className="spin" size={17} /> : <Plus size={17} />}导入壁纸</button></div></div>
-          <div className="filter-bar"><div className="tabs">{[['all','全部'],['nature','风景'],['abstract','抽象'],['favorites','已收藏'],['imported','本地导入']].map(([id,label])=><button key={id} aria-pressed={wallpaperFilter===id} className={wallpaperFilter===id?'active':''} onClick={()=>setWallpaperFilter(id)}>{label}</button>)}</div></div>
-          {visibleWallpapers.length ? <div className="wallpaper-grid">{visibleWallpapers.map(w => <article key={w.id} className="wallpaper-card">
-            <div className="wallpaper-image-wrap"><button className="wallpaper-image-button" onClick={()=>setPreview(w)} aria-label={`预览壁纸：${w.name}`}><img src={thumbnailURL(w)} alt={w.name} loading="lazy" decoding="async"/></button>
-              {state.appliedWallpaperId===w.id && <span className="wallpaper-status"><Check size={12}/>使用中</span>}
-              <button className={`wallpaper-heart ${state.favorites.includes(w.id)?'favorited':''}`} aria-label={`收藏壁纸：${w.name}`} aria-pressed={state.favorites.includes(w.id)} onClick={()=>void run({type:'wallpaper:favorite',id:w.id})}><Heart size={16} fill={state.favorites.includes(w.id)?'currentColor':'none'}/></button></div>
-            <div className="wallpaper-card-info"><h3>{w.name}</h3><div className="wallpaper-swatches" aria-hidden="true">{w.colors.map(c=><i key={c} style={{background:c}}/>)}</div>{w.category==='imported' && <button className="icon-button danger-hover" aria-label={`删除壁纸：${w.name}`} onClick={()=>setConfirm({title:'移除壁纸？',description:'只从壁纸库移除，原图会保留。',action:{type:'wallpaper:delete',id:w.id}})}><Trash2 size={16}/></button>}</div>
-          </article>)}</div> : <Empty icon={<Image size={30}/>} title={wallpaperFilter==='favorites'?'还没有收藏壁纸':'暂无壁纸'}/>}
-        </>}
+        {page === 'wallpapers' && !playerOpen && <WallpaperLibrary state={state} openPlayer={openPlayer} preview={setPreview} run={run} notify={notify}/>}
 
         {page === 'notes' && <>
           <div className="page-heading"><h1>便签</h1><button className="button primary" onClick={() => setNoteEditor('new')}><Plus size={17} />新建便签</button></div>

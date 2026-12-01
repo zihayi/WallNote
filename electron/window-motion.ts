@@ -59,10 +59,19 @@ export async function finishWidgetExit(win: BrowserWindow) {
   // unresponsive renderer must never hold up native window teardown or other widgets.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const animation = win.webContents.executeJavaScript(`(() => {
-    document.documentElement.dataset.widgetMotion = 'leaving';
-    const exit = document.querySelector('.native-panel')?.getAnimations().find(a => a.animationName === 'widget-leave');
+    const panel = document.querySelector('.native-panel');
+    if (!panel) return true;
+    if (document.documentElement.dataset.widgetMotion !== 'leaving') {
+      // Continue from the visible pose if close interrupts reveal or redocking.
+      const style = getComputedStyle(panel);
+      panel.style.setProperty('--exit-opacity', style.opacity);
+      panel.style.setProperty('--exit-transform', style.transform);
+      panel.inert = true;
+      document.documentElement.dataset.widgetMotion = 'leaving';
+    }
+    const exit = panel.getAnimations().find(a => a.animationName === 'widget-leave');
     return exit?.finished.then(() => true, () => false) ?? true;
   })()`).catch(() => false);
-  try { await Promise.race([animation, new Promise<void>(resolve => { timer = setTimeout(resolve, 190); })]); }
+  try { await Promise.race([animation, new Promise<void>(resolve => { timer = setTimeout(resolve, 350); })]); }
   finally { clearTimeout(timer); }
 }

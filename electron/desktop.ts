@@ -160,30 +160,21 @@ export class DesktopController {
     if (Math.abs(entry.win.webContents.getZoomFactor() - zoom) > .01) entry.win.webContents.setZoomFactor(zoom);
   }
   private async setLayer(entry: Entry, topmost: boolean) {
+    if (entry.kind === 'wallpaper') return;
     entry.attached = false;
     entry.layerVersion++;
     clearTimeout(this.timers.get(entry.key)); this.timers.delete(entry.key);
     this.interrupt(entry);
-    let redock = false;
-    if (entry.kind !== 'wallpaper') {
-      const home = this.widgetBounds(undefined, entry.kind === 'note' || entry.kind === 'notes-empty' ? 'notes' : entry.kind, topmost);
-      redock = (['x', 'y', 'width', 'height'] as const).some(k => Math.abs(entry.bounds[k] - home[k]) > 2);
-      if (redock) await finishWidgetExit(entry.win);
-      entry.bounds = home;
-    }
-    const pixels = screen.dipToScreenRect(null, entry.bounds);
-    if (topmost) {
-      const scale = String(screen.getDisplayMatching(entry.bounds).scaleFactor);
-      await this.native('topmost', entry.handle, String(process.pid), scale);
-      await this.native('position', entry.handle, String(process.pid), ...[pixels.x, pixels.y, pixels.width, pixels.height].map(Math.round).map(String), scale);
-    }
-    else await this.attach(entry,pixels);
+    const home = this.widgetBounds(undefined, entry.kind === 'note' || entry.kind === 'notes-empty' ? 'notes' : entry.kind, topmost);
+    const px = screen.dipToScreenRect(null,home);
+    const ok = await this.input.setLayer(entry.handle, {layer:topmost?'floating':entry.kind==='drawer'?'drawer':'widget',
+      x:Math.round(px.x),y:Math.round(px.y),width:Math.round(px.width),height:Math.round(px.height),scale:screen.getDisplayMatching(home).scaleFactor});
+    if (!ok) throw new Error('无法切换组件的置顶状态。');
+    entry.bounds = home;
     entry.topmost = topmost;
-    // Both native operations already show the same HWND at its final screen-space bounds
-    // without activation. A second ShowWindow/position pass flashes at parent-local coords.
+    // One reply from the warm helper confirms the real HWND is at its final layer and bounds.
     entry.win.webContents.send('desktop:surface', this.surfaceFor(entry.win.webContents));
     await this.normalizeScale(entry);
-    if (redock) entry.win.webContents.send('widget:reveal');
     entry.attached = true;
   }
 

@@ -74,7 +74,7 @@ export function FileDrawerPanel({state,desktop=false}:{state:AppState;desktop?:b
   const nav=useRef<HTMLDivElement>(null), folders=state.drawerFolders??noFolders;
   const groups=useMemo(()=>groupDrawerItems(view.items,folders),[view.items,folders]);
   const tab=groups.has(chosen)?chosen:'app', rows=groups.get(tab)!;
-  const [lifted,setLifted]=useState<DrawerItem|null>(null),[notice,notify]=useState('');
+  const [lifted,setLifted]=useState<DrawerItem|null>(null);
   const [selected,select]=useState<string|null>(null);
   const firstClick=useRef<string|null>(null);
   const [quick,setQuick]=useState<MenuRequest|null>(null);
@@ -106,12 +106,11 @@ export function FileDrawerPanel({state,desktop=false}:{state:AppState;desktop?:b
     else if(windowsMenu){closeMenu();systemMenu({...r,ticket:intent.take(r.id)});}
     else setQuick({...r,ticket:crypto.randomUUID()});
   },[intent,windowsMenu,closeMenu,systemMenu]);
-  const startMove=useCallback(()=>{firstClick.current=null;intent.clear();cancelOpening();closeMenu();setLifted(null);notify('');fail('');},[intent,cancelOpening,closeMenu]);
+  const startMove=useCallback(()=>{firstClick.current=null;intent.clear();cancelOpening();closeMenu();setLifted(null);fail('');},[intent,cancelOpening,closeMenu]);
   const drop=useCallback((item:DrawerItem,target:string)=>{
-    const label=nav.current?.querySelector<HTMLElement>(`[data-drawer-target="${target}"]`)?.title;
     setLifted(null);fail('');
     void api.dispatch({type:'drawer:move',id:item.id,folderId:target===item.category?null:target})
-      .then(()=>notify(`已将「${item.name}」移到「${label}」`)).catch(e=>fail(errorMessage(e)));
+      .catch(e=>fail(errorMessage(e)));
   },[]);
   const canDrag=view.enabled&&folders.length>0;
   const {drag,badge,begin,skipClick}=useDrawerDrag(nav,tab,canDrag,startMove,drop);
@@ -129,17 +128,17 @@ export function FileDrawerPanel({state,desktop=false}:{state:AppState;desktop?:b
   },[lifted,canDrag,rows]);
   const chooseTab=(id:string)=>{
     if(lifted&&acceptsDrawerItem(lifted,tab,id)){drop(lifted,id);return;}
-    setLifted(null);pick(id);select(null);firstClick.current=null;closeMenu();notify('');setLimit(40);if(list.current)list.current.scrollTop=0;
+    setLifted(null);pick(id);select(null);firstClick.current=null;closeMenu();setLimit(40);if(list.current)list.current.scrollTop=0;
   };
   const message=error || view.message || (view.icons==='error'?'图标隐藏未生效。可关闭开关后重试。':'');
   const label=view.icons==='hidden'||view.icons==='already-hidden'?'桌面图标已隐藏':view.icons==='starting'?'正在隐藏…':'隐藏桌面图标';
+  const emptyStatus=!view.enabled?'桌面文件抽屉未开启':view.busy&&!view.ready?'正在读取桌面…':null;
   return <FrostedPanel state={state} desktop={desktop} title="文件抽屉" widgetKey="drawer" icon={<Archive size={17}/>} className="file-drawer-panel" onClose={desktop?()=>void api.dispatch({type:'settings:update',changes:{showDesktopDrawer:false}}).catch(e=>fail(errorMessage(e))):undefined}>
     <DrawerFolderTabs nav={nav} folders={folders} groups={groups} tab={tab} pick={chooseTab} enabled={view.enabled} dragging={drag?.item??lifted??undefined} over={drag?.over}/>
-    <div className={`drawer-list${canDrag?' can-drag':''}`} ref={list} onScroll={()=>{intent.clear();if(quick)closeMenu();}} onPointerDown={e=>{if(e.isPrimary && (e.button===0||e.button===2) && !(e.target as Element).closest('button')){firstClick.current=null;select(null);intent.clear();}}} onKeyDown={e=>{if(e.key==='Escape'){firstClick.current=null;select(null);intent.clear();}}}>{rows.length?<><div className="drawer-grid">{rows.slice(0,limit).map(i=><FileTile key={i.id} item={i} selected={selected===i.id} select={select} firstClick={firstClick} open={open} menu={menu} intent={windowsMenu?intent:undefined} begin={begin} skipClick={skipClick} lift={canDrag?lift:undefined}/>)}</div>{rows.length>limit&&<button className="text-link" onClick={()=>setLimit(n=>n+40)}>显示更多（剩余 {rows.length-limit} 项）</button>}</>:<p className="drawer-empty">{!view.enabled?'桌面文件抽屉未开启':view.busy&&!view.ready?'正在读取桌面…':folders.some(f=>f.id===tab)?'从其他分类拖动文件到此文件夹标签':'这个分类是空的'}</p>}</div>
-    {canDrag&&!message&&<p className="drawer-drag-hint" role="status">{lifted?'已拿起文件，用 Tab 选择高亮标签，Enter 放下，Esc 取消':drag?'拖到高亮标签上松开 · Esc 取消':notice||'拖到文件夹标签整理，拖回原分类归位'}</p>}
+    <div className={`drawer-list${canDrag?' can-drag':''}`} ref={list} onScroll={()=>{intent.clear();if(quick)closeMenu();}} onPointerDown={e=>{if(e.isPrimary && (e.button===0||e.button===2) && !(e.target as Element).closest('button')){firstClick.current=null;select(null);intent.clear();}}} onKeyDown={e=>{if(e.key==='Escape'){firstClick.current=null;select(null);intent.clear();}}}>{rows.length?<><div className="drawer-grid">{rows.slice(0,limit).map(i=><FileTile key={i.id} item={i} selected={selected===i.id} select={select} firstClick={firstClick} open={open} menu={menu} intent={windowsMenu?intent:undefined} begin={begin} skipClick={skipClick} lift={canDrag?lift:undefined}/>)}</div>{rows.length>limit&&<button className="text-link" onClick={()=>setLimit(n=>n+40)}>显示更多（剩余 {rows.length-limit} 项）</button>}</>:emptyStatus&&<p className="drawer-empty">{emptyStatus}</p>}</div>
     {drag&&createPortal(<div className="drawer-drag-badge" ref={badge} aria-hidden="true" style={{transform:`translate(${drag.x+12}px, ${drag.y+12}px)`}}>{drag.item.name}</div>,document.body)}
     {message&&<p className="widget-error" role="status">{message}</p>}
     {quick&&<QuickMenu key={quick.ticket} request={quick} close={closeMenu} open={open} more={systemMenu}/>}
-    <footer className="drawer-footer"><button role="switch" aria-label="隐藏桌面图标" aria-checked={requested} disabled={changing||!view.enabled||!requested&&!view.canHide} onClick={()=>void toggle()} title="只改变系统图标显示，关闭抽屉或退出时恢复">{requested?<EyeOff size={14}/>:<Eye size={14}/>} {label}</button><button className="icon-button" aria-label="刷新文件抽屉" disabled={!view.enabled||view.busy} onClick={()=>void api.refreshDrawer().catch(e=>fail(errorMessage(e)))}><RefreshCw size={14} className={view.busy?'spin':''}/></button></footer>
+    <footer className="drawer-footer"><button role="switch" aria-label="隐藏桌面图标" aria-checked={requested} disabled={changing||!view.enabled||!requested&&!view.canHide} onClick={()=>void toggle()}>{requested?<EyeOff size={14}/>:<Eye size={14}/>} {label}</button><button className="icon-button" aria-label="刷新文件抽屉" disabled={!view.enabled||view.busy} onClick={()=>void api.refreshDrawer().catch(e=>fail(errorMessage(e)))}><RefreshCw size={14} className={view.busy?'spin':''}/></button></footer>
   </FrostedPanel>;
 }

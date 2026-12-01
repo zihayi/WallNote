@@ -22,7 +22,7 @@ async function info(page) {
   return { handle, ...(await native('inspect', handle)).window };
 }
 async function selected(title) { await expect.poll(() => notePage()?.getByRole('textbox', { name: '便签标题' }).inputValue().catch(() => null)).toBe(title); return notePage(); }
-try {
+async function exerciseNotes() {
   app = await electron.launch(launchOptions); await app.firstWindow();
   await expect.poll(() => {
     manager = app.windows().find(page => page.url().startsWith('file:') && !new URL(page.url()).search);
@@ -35,6 +35,16 @@ try {
   await note.getByRole('button', { name: '新建便签', exact: true }).click();
   note = await selected('新建便签');
   await note.getByRole('textbox', { name: '便签标题' }).fill('桌面图片');
+  if (process.argv.includes('--title-only')) {
+    const title = note.getByRole('textbox', { name: '便签标题' }), picker = note.getByRole('combobox', { name: '选择便签' });
+    const a = await title.boundingBox(), b = await picker.boundingBox();
+    expect(b.x).toBeGreaterThanOrEqual(a.x + a.width - 1);
+    expect(Math.abs((a.y + a.height/2) - (b.y + b.height/2))).toBeLessThan(2);
+    await picker.selectOption('inspiration'); note = await selected('项目记录');
+    await note.getByRole('combobox', { name: '选择便签' }).selectOption({label:'桌面图片'}); note = await selected('桌面图片');
+    const image = path.join(profile,'note-title.png');await note.screenshot({path:image});
+    console.log(`Native note title passed: edit, same-row picker, switch and return. Screenshot: ${image}`); return;
+  }
   await note.getByLabel('自定义便签背景色').fill('#14324f');
   await expect.poll(async () => (await state()).notes.find(row => row.title === '桌面图片')?.backgroundColor).toBe('#14324f');
   const png = await sharp({ create: { width: 64, height: 48, channels: 4, background: '#43b992' } }).png().toBuffer();
@@ -106,7 +116,8 @@ try {
   expect((await state()).notes.find(row => row.title === '桌面图片')).toMatchObject({ backgroundColor: '#14324f', images: expect.arrayContaining([expect.objectContaining({ name: '原始图片.png' })]) });
   expect((await manager.evaluate(() => window.wallnote.getDesktopStatus())).error).toBeNull();
   console.log('Native notes passed: empty/all-title selection, create/delete, custom color, real clipboard copy/paste in both layers, independent geometry, restart with today selected, and image backup/restore.');
-} finally {
+}
+try { await exerciseNotes(); } finally {
   if (app && clipboardSaved) await app.evaluate(async ({ clipboard }) => { const items = globalThis.__noteTestClipboard; if (items.length) await clipboard.write(items); else clipboard.clear(); delete globalThis.__noteTestClipboard; }).catch(() => undefined);
   await app?.close();
 }

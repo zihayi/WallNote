@@ -1,6 +1,6 @@
 // Disposable profile; CDP drives only the fixture manager. No physical mouse/keyboard input.
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { configureEnvironment } from './environment.mjs';
 
@@ -11,7 +11,6 @@ delete env.VITE_DEV_SERVER_URL; delete env.WALLNOTE_ENABLE_WIFI_RECEIVER;
 const binary = process.env.WALLNOTE_TEST_INSTALLED_EXE;
 let app, manager, wallpapers, bw;
 const state = () => manager.evaluate(() => window.wallnote.getState());
-const dispatch = action => manager.evaluate(a => window.wallnote.dispatch(a),action);
 const button = (name) => manager.getByRole('button',{name,exact:true});
 async function launch() {
   app = await electron.launch({...(binary ? {executablePath:binary,args:[]} : {args:['.']}),env,timeout:60000}); await app.firstWindow();
@@ -35,7 +34,8 @@ try {
   await expect(manager.getByRole('heading',{level:1})).toHaveText('壁纸播放器');
   await create('工作'); await expect(button('播放此列表')).toBeDisabled(); await button('添加壁纸').click();
   for (const name of ['海边散步','日落之前']) await manager.getByRole('checkbox',{name,exact:true}).check();
-  await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},path.resolve('public/wallpapers/headland.jpg'));
+  const original=path.join(profile,'headland.jpg');await copyFile(path.resolve('public/wallpapers/headland.jpg'),original);
+  await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},original);
   await button('导入本地图片').click(); await expect(manager.getByRole('checkbox',{name:'headland',exact:true})).toBeChecked();
   await button('加入播放列表').click(); await button('上移：日落之前').click();
   await expect.poll(async()=>(await state()).slideshow.lists[0].wallpaperIds.slice(0,2)).toEqual(['dusk','coast']);
@@ -77,8 +77,21 @@ try {
   await launch(); let saved=await state(); expect(saved.slideshow).toMatchObject({activeId:work.id,playing:true}); expect(saved.appliedWallpaperId).toBe('coast');
   expect(saved.slideshow.lists.map(l=>l.name)).toEqual(['工作','阅读']);
   await manager.evaluate(()=>window.wallnote.applyWallpaper('mist')); expect((await state()).slideshow.playing).toBe(false);
-  await dispatch({type:'wallpaper:delete',id:photo}); saved=await state();expect(saved.slideshow.lists.every(l=>!l.wallpaperIds.includes(photo))).toBe(true);
+  const libraryButton=()=>manager.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'壁纸库',exact:true});
+  await libraryButton().click();await button('管理壁纸').click();
+  for(const name of ['山野来信','headland'])await manager.getByRole('checkbox',{name:`选择壁纸：${name}`,exact:true}).click();
+  await button('删除（2）').click();await button('取消').click();expect((await state()).wallpapers.some(w=>w.id===photo)).toBe(true);
+  await button('删除（2）').click();await button('确认删除').click();await expect(manager.getByRole('dialog')).toHaveCount(0);
+  saved=await state();expect(saved.slideshow.lists.every(l=>!l.wallpaperIds.includes(photo))).toBe(true);
+  expect(saved.hiddenBuiltinWallpaperIds).toContain('mist');expect(saved.favorites).not.toContain('mist');expect(saved.appliedWallpaperId).toBe('coast');
+  expect(saved.wallpapers.some(w=>w.id===photo)).toBe(false);
+  expect(await access(path.join(profile,'wallpapers',`${photo}.jpg`)).then(()=>false,e=>e.code==='ENOENT')).toBe(true);
+  expect((await readFile(original)).equals(await readFile(path.resolve('public/wallpapers/headland.jpg')))).toBe(true);
   const backup=path.join(profile,'backup.json'); await app.evaluate(({dialog},file)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:file});},backup);
   await manager.evaluate(()=>window.wallnote.exportBackup());expect(JSON.parse(await readFile(backup,'utf8')).slideshow).toBeUndefined();
-  console.log(`Playlists passed: manager UI, import, order, two lists, hidden-manager timer, ${wallpapers.length} desktop display(s), 800ms crossfade, reduced motion, stale decode and restart. Screenshot: ${profile}/player.png`);
+  expect(JSON.parse(await readFile(backup,'utf8')).hiddenBuiltinWallpaperIds).toBeUndefined();
+  await bw.dispose();await app.close();app=undefined;await launch();await libraryButton().click();
+  await expect(button('预览壁纸：山野来信')).toHaveCount(0);await button('管理壁纸').click();await button('恢复内置壁纸').click();await button('完成').click();
+  await expect(button('预览壁纸：山野来信')).toBeVisible();await expect(button('预览壁纸：headland')).toHaveCount(0);
+  console.log(`Playlists and library passed: mixed batch deletion, cancel, original retained, restored built-ins, playback, crossfade and restart. Screenshot: ${profile}/player.png`);
 } finally { await app?.close(); }

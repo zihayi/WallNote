@@ -5,7 +5,7 @@ import { validSlots, modules, moduleFlags, modulePositions } from './modules';
 import { isModule, validFrame, validFrames, validModuleList } from './snap-layout';
 
 import { allWallpapers, builtInWallpapers } from './wallpapers';
-import { reducePlaylist, removePlaylistWallpaper, validSlideshow } from './slideshow';
+import { reducePlaylist, removePlaylistWallpapers, validSlideshow } from './slideshow';
 import { editDrawerFolders, validDrawerFolders } from './drawer-folders';
 export { allWallpapers, builtInWallpapers };
 
@@ -120,11 +120,20 @@ export function reduceState(state: AppState, action: Action): AppState {
     }
     case 'wallpaper:favorite': return { ...state, favorites: state.favorites.includes(action.id) ? state.favorites.filter(id => id !== action.id) : [...state.favorites, action.id] };
     case 'wallpaper:select': return allWallpapers(state).some(w => w.id === action.id) ? { ...state, selectedWallpaperId: action.id } : state;
-    case 'wallpaper:delete': {
-      const next = removePlaylistWallpaper(state, action.id);
-      return { ...next, wallpapers: state.wallpapers.filter(w => w.id !== action.id), favorites: state.favorites.filter(id => id !== action.id),
-      selectedWallpaperId: state.selectedWallpaperId === action.id ? 'mist' : state.selectedWallpaperId,
-      appliedWallpaperId: next.appliedWallpaperId === action.id ? null : next.appliedWallpaperId,
+    case 'wallpaper:restoreBuiltIns': return { ...state, hiddenBuiltinWallpaperIds: undefined };
+    case 'wallpaper:delete': case 'wallpaper:deleteMany': {
+      const ids = action.type === 'wallpaper:delete' ? [action.id] : action.ids;
+      const library = allWallpapers(state), available = new Set(library.map(w => w.id));
+      if (!Array.isArray(ids) || !ids.length || ids.length > library.length || ids.some(id => !available.has(id))) throw new Error('所选壁纸已变化，请重新选择。');
+      const removed = new Set(ids);
+      if (removed.size !== ids.length) throw new Error('壁纸编号重复。');
+      const fallback = library.find(w => !removed.has(w.id));
+      if (!fallback) throw new Error('壁纸库至少要保留一张壁纸。');
+      const next = removePlaylistWallpapers(state, removed);
+      const selected = removed.has(state.selectedWallpaperId) ? fallback.id : state.selectedWallpaperId;
+      return { ...next, wallpapers: state.wallpapers.filter(w => !removed.has(w.id)), favorites: state.favorites.filter(id => !removed.has(id)),
+        hiddenBuiltinWallpaperIds: builtInWallpapers.filter(w => removed.has(w.id) || state.hiddenBuiltinWallpaperIds?.includes(w.id)).map(w => w.id),
+        selectedWallpaperId: selected, appliedWallpaperId: next.appliedWallpaperId && removed.has(next.appliedWallpaperId) ? selected : next.appliedWallpaperId,
       };
     }
     case 'settings:update': return { ...state, settings: { ...state.settings, ...action.changes, ...(action.changes.showDesktopDrawer === false ? {hideIconsWithDrawer:false} : {}) } };
@@ -185,8 +194,12 @@ export function isValidState(value: unknown): value is AppState {
   const notesValid = value.notes.every(n => isRecord(n) && isId(n.id) && isText(n.title, 120) && isText(n.content, 50000) && noteColors.includes(n.color as Note['color']) && typeof n.pinned === 'boolean' && isText(n.updatedAt, 50) && Number.isFinite(Date.parse(n.updatedAt)) && (n.position === undefined || (isRecord(n.position) && ['x', 'y', 'width', 'height'].every(k => typeof n.position === 'object' && Number.isFinite((n.position as Record<string, unknown>)[k])) && Number(n.position.width) >= 240 && Number(n.position.width) <= 2000 && Number(n.position.height) >= 200 && Number(n.position.height) <= 2000)));
   const tasksValid = value.tasks.every(t => isRecord(t) && isId(t.id) && isText(t.text, 500) && t.text.trim().length > 0 && typeof t.completed === 'boolean' && typeof t.priority === 'boolean' && isText(t.createdAt, 50) && Number.isFinite(Date.parse(t.createdAt)));
   const wallpapersValid = value.wallpapers.every(w => isRecord(w) && isId(w.id) && isText(w.name, 120) && isText(w.description, 500) && w.category === 'imported' && typeof w.file === 'string' && /^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|bmp)$/i.test(w.file) && Array.isArray(w.colors) && w.colors.every(c => typeof c === 'string' && /^#[\da-fA-F]{6}$/.test(c)));
-  const ids = [...builtInWallpapers.map(w => w.id), ...value.wallpapers.map(w => isRecord(w) ? w.id : '')];
   const unique = (items: unknown[]) => new Set(items).size === items.length;
+  const builtinIds = builtInWallpapers.map(w => w.id), hidden = value.hiddenBuiltinWallpaperIds ?? [];
+  if (value.hiddenBuiltinWallpaperIds === null || !Array.isArray(hidden) || hidden.length > builtinIds.length || !hidden.every(id => builtinIds.includes(id)) || !unique(hidden)) return false;
+  const importedIds = value.wallpapers.map(w => isRecord(w) ? w.id : '');
+  if (importedIds.some(id => builtinIds.includes(id as string))) return false;
+  const ids = [...builtinIds.filter(id => !hidden.includes(id)), ...importedIds];
   if (value.slideshow !== undefined && (!wallpapersValid || !validSlideshow(value.slideshow, new Set(ids as string[]), value.appliedWallpaperId))) return false;
   return notesValid && tasksValid && wallpapersValid && unique(value.notes.map(n => n.id)) && unique(value.tasks.map(t => t.id)) && unique(ids) && value.favorites.every(id => typeof id === 'string' && ids.includes(id)) && unique(value.favorites) && typeof value.selectedWallpaperId === 'string' && ids.includes(value.selectedWallpaperId) && (value.appliedWallpaperId === null || (typeof value.appliedWallpaperId === 'string' && ids.includes(value.appliedWallpaperId))) && isRecord(value.settings) && typeof value.settings.alwaysOnTop === 'boolean' && typeof value.settings.launchAtLogin === 'boolean';
 }

@@ -81,6 +81,26 @@ try {
   await checkEmbeddedCorners(calendar);
   for (const kind of ['schedule', 'tasks', 'notes-empty']) await checkEmbeddedCorners(app.windows().find(page => new URL(page.url()).searchParams.get('widget') === kind));
 
+  if (process.argv.includes('--pin-timing')) {
+    const pin = calendar.getByRole('button', { name: '置顶日历', exact: true });
+    const samples = [];
+    for (const target of [true,false,true,false,true,false,true,false]) {
+      samples.push(await pin.evaluate((button, target) => new Promise((resolve, reject) => {
+        const start = performance.now();
+        const timer = setTimeout(() => { observer.disconnect(); reject(Error('Pin did not settle')); }, 5000);
+        const observer = new MutationObserver(() => {
+          if (button.ariaBusy === 'false' && button.ariaPressed === String(target)) {
+            clearTimeout(timer); observer.disconnect(); requestAnimationFrame(() => resolve(Math.round(performance.now() - start)));
+          }
+        });
+        observer.observe(button,{attributes:true}); button.click();
+      }), target));
+      const actual = (await native('inspect', byKind('calendar').handle)).window;
+      expect(actual).toMatchObject({topmost:target,child:!target,bounds:bounds.calendar});
+    }
+    console.log('Click to settled pin button frame (ms; alternating pin/unpin):', samples.join(', '));
+  }
+
   // Move the test widget outside the visible work area before testing global topmost behavior.
   const p = metadata.primary;
   const offscreen = await app.evaluate(({ screen }, area) => screen.dipToScreenRect(null, area), { x: p.bounds.x + p.bounds.width + 100, y: p.bounds.y + 70, width: 330, height: 550 });
@@ -124,6 +144,23 @@ try {
   await checkEmbeddedCorners(calendar);
   await manager.evaluate(() => window.wallnote.dispatch({ type: 'settings:update', changes: { glassEnabled: true } }));
   expect((await manager.evaluate(() => window.wallnote.getDesktopStatus())).error).toBeNull();
+  // Teardown must wait for the actual exit animation, but not invent a delay
+  // for reduced motion. Observe the renderer before its native HWND disappears.
+  for (const [page,title,reduced] of [[calendar,'日历',false],[schedule,'时间安排',true]]) {
+    await page.emulateMedia({reducedMotion:reduced?'reduce':'no-preference'});
+    const marks=[]; page.on('console',msg=>marks.push(msg.text()));
+    await page.evaluate(()=>{
+      const root=document.documentElement;
+      const obs=new MutationObserver(()=>{
+        if(root.dataset.widgetMotion!=='leaving')return;obs.disconnect();
+        const exit=document.querySelector('.native-panel').getAnimations().find(a=>a.animationName==='widget-leave');
+        if(exit)void exit.finished.then(()=>console.log('wallnote:exit-finished'));
+        else console.log('wallnote:exit-direct');
+      });obs.observe(root,{attributes:true,attributeFilter:['data-widget-motion']});
+    });
+    const closed=page.waitForEvent('close');await page.getByRole('button',{name:`收起${title}`,exact:true}).evaluate(b=>b.click());await closed;
+    expect(marks).toContain(reduced?'wallnote:exit-direct':'wallnote:exit-finished');
+  }
   console.log(`Layer/corner smoke passed: wallpaper-matched desktop corners, transparent floating corners, unpin restoration, solid/glass modes, layout and mixed-DPI normalization. Profile: ${profile}`);
 } catch (error) {
   if (app) {
