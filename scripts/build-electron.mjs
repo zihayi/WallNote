@@ -4,7 +4,7 @@ import { buildNative } from './build-native.mjs';
 export async function buildElectron() {
   await buildNative();
   await build({
-    entryPoints: { main: 'electron/main.ts', preload: 'electron/preload.ts' },
+    entryPoints: { main: 'electron/main.ts', preload: 'electron/preload.ts', 'image-viewer-preload': 'electron/image-viewer-preload.ts' },
     bundle: true,
     platform: 'node',
     target: 'node22',

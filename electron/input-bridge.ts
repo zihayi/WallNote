@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
 export interface MousePacket {
   handle: string; type: 'move' | 'down' | 'up' | 'wheel' | 'leave' | 'outside' | 'native-down';
-  x: number; y: number; delta: number; clickCount: number; leftDown: boolean; rightDown?: boolean; button?: 'left'|'right'; alt?: boolean; shift?: boolean;
+  x: number; y: number; delta: number; clickCount: number; leftDown: boolean; rightDown?: boolean; button?: 'left'|'right'; alt?: boolean; shift?: boolean; ctrl?: boolean;
 }
 interface InputTarget { handle: string; scale: number }
 interface LayerPlacement { layer:'floating'|'widget'|'drawer'; x:number; y:number; width:number; height:number; scale:number }

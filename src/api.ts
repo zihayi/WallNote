@@ -3,6 +3,7 @@ import { dateKey } from '../shared/calendar';
 import type { AppState, WallNoteAPI, Wallpaper } from '../shared/types';
 import { emptyCommunity } from '../shared/community';
 import { emptyDrawer } from '../shared/drawer';
+import { noteWebUrl } from '../shared/note-links';
 import { wallpaperURL } from '../shared/wallpapers';
 
 const storageKey = 'wallnote.preview.v1';
@@ -30,6 +31,14 @@ function saveState(state: AppState): AppState {
 }
 
 const previewAPI: WallNoteAPI = {
+  viewNoteImage: async image => {
+    const popup = window.open('about:blank', '_blank', 'popup,width=960,height=680,resizable=yes');
+    if (!popup) throw new Error('查看窗未能打开，请允许此页面弹出窗口。');
+    popup.opener = null;
+    try { const { showNoteImage } = await import('./note-image-viewer'); if (!popup.closed) showNoteImage(popup, image); }
+    catch (error) { popup.close(); throw error; }
+  },
+  openNoteLink: async raw => { const url = noteWebUrl(raw); if (!url) throw new Error('网址无效。'); window.open(url, '_blank', 'noopener,noreferrer'); },
   copyNoteImage: async dataUrl => {
     const image = new Image(); image.src = dataUrl; await image.decode();
     const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
@@ -67,7 +76,7 @@ const previewAPI: WallNoteAPI = {
     window.addEventListener('storage', storage);
     return () => { updates.removeEventListener('change', listener); window.removeEventListener('storage', storage); };
   },
-  getInfo: async () => ({ version: '0.12.2', platform: 'browser', dataPath: '浏览器本地存储', desktop: false, supportsLaunchAtLogin: false }),
+  getInfo: async () => ({ version: '0.12.6', platform: 'browser', dataPath: '浏览器本地存储', desktop: false, supportsLaunchAtLogin: false }),
   openDataFolder: async () => { throw new Error('浏览器预览使用 localStorage；桌面版数据保存在本地应用目录。'); },
   exportBackup: async () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify({ ...readState(), drawerFolders: undefined, slideshow: undefined }, null, 2)], { type: 'application/json' }));

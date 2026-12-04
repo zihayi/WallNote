@@ -1,6 +1,6 @@
 {
   "name": "wallnote",
-  "version": "0.12.2",
+  "version": "0.12.6",
   "private": true,
   "description": "Windows 桌面壁纸、日历、时间安排、便签与待办清单。",
   "author": "WallNote",
@@ -27,6 +27,9 @@
     "dist": "npm run build && node scripts/package.mjs"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
     "lucide-react": "^0.468.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

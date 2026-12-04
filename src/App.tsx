@@ -126,7 +126,7 @@ export default function App() {
   const searchTasks = normalizedQuery?state.tasks.filter(t => matches(t.text)).slice(0, 5):[];
   const searchWallpapers = normalizedQuery?wallpapers.filter(w => matches(`${w.name} ${w.description}`)).slice(0, 5):[];
   const searchEvents = normalizedQuery?calendarEvents(state).filter(event => matches(`${event.title} ${event.description} ${event.date}`)).slice(0, 5):[];
-  const noteCard = (note: Note) => <NoteCard key={note.id} note={note} onEdit={() => setNoteEditor(note)} onPin={() => void run({ type: 'note:update', id: note.id, changes: { pinned: !note.pinned } })} onDelete={() => setConfirm({ title: '删除便签？', description: `将删除「${note.title || '无标题便签'}」。`, action: { type: 'note:delete', id: note.id } })} />;
+  const noteCard = (note: Note) => <NoteCard key={note.id} note={note} onError={message=>notify(message,true)} onEdit={() => setNoteEditor(note)} onPin={() => void run({ type: 'note:update', id: note.id, changes: { pinned: !note.pinned } })} onDelete={() => setConfirm({ title: '删除便签？', description: `将删除「${note.title || '无标题便签'}」。`, action: { type: 'note:delete', id: note.id } })} />;
 
   return <div className={`app-shell ${isDesktop ? 'desktop' : ''}`}>
     <aside className="sidebar">

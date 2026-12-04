@@ -14,7 +14,9 @@ import { WallpaperCache } from './wallpaper-cache';
 import { SlideshowClock } from './slideshow-clock';
 import { stateForView, viewInputs } from '../shared/renderer-state';
 import { dateKey } from '../shared/calendar';
-import { validImageData } from '../shared/note-images';
+import { maxNoteImageNameLength, validImageData } from '../shared/note-images';
+import { isNoteImageViewer, openImageWindow, viewerImage } from './note-image-viewer';
+import { noteWebUrl } from '../shared/note-links';
 import { WifiReceiver } from './wifi-receiver';
 import { ManagerMotion } from './window-motion';
 import { EventEditorWindow } from './event-editor';
@@ -268,7 +270,7 @@ const lastInputs=new WeakMap<WebContents,unknown[]>();
 function broadcast(forceDay=false): void {
   syncSlideshow();
   for (const win of BrowserWindow.getAllWindows()) {
-    if(win.isDestroyed() || (win===mainWindow && !win.isVisible()))continue;
+    if(win.isDestroyed() || isNoteImageViewer(win) || (win===mainWindow && !win.isVisible()))continue;
     const contents=win.webContents,view=desktop.identify(contents)?.kind;
     if(view){
       const next=viewInputs(store.state,view),previous=lastInputs.get(contents);
@@ -317,6 +319,20 @@ function validateAction(value: unknown): asserts value is Action {
 }
 
 function installIPC(): void {
+  ipcMain.handle('note:view-image', (event, image) => {
+    trusted(event);
+    const source = desktop.identify(event.sender), win = BrowserWindow.fromWebContents(event.sender);
+    if (quitting || !win || (win !== mainWindow && source?.kind !== 'note')) throw new Error('请从便签中查看图片。');
+    if (!image || typeof image.name !== 'string' || image.name.length > maxNoteImageNameLength || !validImageData(image.dataUrl)) throw new Error('图片格式无效。');
+    return openImageWindow({name:image.name,dataUrl:image.dataUrl}, source?.bounds ?? win.getBounds(), path.join(assetDir,'icon.png'), secureWindow, loadWindow);
+  });
+  ipcMain.handle('note:viewer-image', viewerImage);
+  ipcMain.handle('note:open-link', (event, raw: unknown) => {
+    trusted(event);
+    if (event.sender !== mainWindow?.webContents && desktop.identify(event.sender)?.kind !== 'note') throw new Error('请从便签中打开网址。');
+    const url = noteWebUrl(raw); if (!url) throw new Error('网址无效。');
+    return shell.openExternal(url);
+  });
   ipcMain.handle('note:copy-image', (event, dataUrl: unknown) => {
     trusted(event);
     if (event.sender !== mainWindow?.webContents && desktop.identify(event.sender)?.kind !== 'note') throw new Error('请从便签中复制图片。');
@@ -536,8 +552,6 @@ function installIPC(): void {
     const result = await dialog.showOpenDialog(mainWindow!, { title: '恢复便签与待办备份', filters: [{ name: 'JSON 备份', extensions: ['json'] }], properties: ['openFile'] });
     if (result.canceled) return null;
     const file = result.filePaths[0];
-    // Backups now include bounded, embedded note images as well as text records.
-    if ((await fs.stat(file)).size > 512 * 1024 * 1024) throw new Error('备份文件超过 512 MB，无法导入。');
     const parsed: unknown = JSON.parse(await fs.readFile(file, 'utf8'));
     if (!isValidState(parsed)) throw new Error('这不是有效的 WallNote 备份文件。');
     const confirmation = await dialog.showMessageBox(mainWindow!, { type: 'question', buttons: ['取消', '恢复备份'], defaultId: 0, cancelId: 0, title: '恢复备份', message: '将恢复便签、待办和备份中包含的日程，继续吗？', detail: '恢复前会自动备份现有数据。旧版备份不包含日程时，当前日程会保留。' });

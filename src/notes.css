@@ -16,21 +16,34 @@
 .custom-color-control > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; padding: 0; cursor: pointer; }
 .custom-color-control:focus-within { outline: 2px solid #4b8268; outline-offset: 2px; }
 .note-body { display: flex; flex-direction: column; min-height: 0; }
-.floating-note > .note-body { flex: 1; overflow-y: auto; }
-.note-body > textarea { display: block; flex: 1 0 85px; min-height: 85px; border: none; background: transparent; color: var(--note-text, #5b7153); width: 100%; resize: none; font: inherit; font-size: 12px; line-height: 1.9; padding: 10px 0; }
-.note-body > textarea::placeholder { color: var(--note-muted, #78916d); }
-.note-editor > .note-body { max-height: 46vh; overflow-y: auto; }
-.note-editor .note-body > textarea { min-height: 180px; }
-.note-image-insert { display: flex; position: relative; align-items: center; gap: 5px; flex-shrink: 0; margin: 4px 0 7px; padding: 4px 0; color: var(--note-muted, #627a5c); font-size: 10px; cursor: pointer; }
+.floating-note > .note-body { flex:1; }
+/* Move just the scroll track into the right gutter; keep the writing column in place. */
+.note-writing { --note-scroll-outset:10px; min-height:0; flex:1; display:flex; margin-inline-end:calc(-1 * var(--note-scroll-outset)); }
+.note-editor .note-writing { --note-scroll-outset:16px; }
+.note-writing .cm-editor { min-height:0; width:100%; color:var(--note-text,#5b7153); font-size:12px; }
+.note-writing .cm-editor.cm-focused { outline:none; }
+.note-writing .cm-scroller { overflow:auto; font:inherit; line-height:1.9; overscroll-behavior:contain; }
+.note-writing .cm-content { padding:8px 0; padding-inline-end:var(--note-scroll-outset); caret-color:currentColor; }
+.note-writing .cm-line { padding:0; }
+.note-writing .cm-placeholder { color:var(--note-muted,#78916d); }
+.note-editor > .note-body { height:clamp(180px,34vh,370px); }
+.note-web-link { color:var(--note-text,#35684d); text-decoration:underline; text-underline-offset:2px; text-decoration-color:currentColor; }
+.follow-link .note-web-link { cursor:pointer; }
+.note-image-insert { position:relative; display:grid; place-items:center; align-self:flex-start; flex:none; width:26px; height:26px; border-radius:6px; margin:2px 0; color:var(--note-muted,#627a5c); cursor:pointer; }
+.note-image-insert:hover { background:var(--note-control,#ffffff70); }
 .note-image-insert.disabled { opacity: .5; cursor: default; }
-.note-image-insert small { margin-left: auto; font-size: 9px; }
-.note-image-insert input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.note-body .note-image-insert input { position:absolute; inset:0; width:100%; height:100%; padding:0; opacity:0; cursor:pointer; }
 .note-image-insert:focus-within { outline: 2px solid #4b8268; outline-offset: 2px; border-radius: 3px; }
-.note-images { display: grid; gap: 8px; flex-shrink: 0; }
+.note-images { display:inline-block; width:calc(100% - 4px); vertical-align:middle; padding-block:3px; white-space:normal; }
+.note-picture-line { text-indent:0; }
+.note-images figure { cursor:default; }
+.picture-selected .note-images figure { outline:2px solid var(--note-text,#598269); outline-offset:-2px; }
 .note-images figure { margin: 0; border: 1px solid var(--note-line, #738a5630); border-radius: 7px; overflow: hidden; background: var(--note-control, #ffffff60); }
 .note-images img { display: block; width: 100%; max-height: 260px; object-fit: contain; }
 .note-images figcaption { display: flex; align-items: center; padding: 2px 6px; gap: 3px; color: var(--note-text, #4d654a); }
-.note-images figcaption > span { font-size: 10px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note-images .note-image-name { flex: 1; min-width: 0; padding: 2px 0; border: 0; border-radius: 2px; background: transparent; color: inherit; font: inherit; font-size: 10px; text-overflow: ellipsis; }
+.note-image-name:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 2px; }
+.note-images .note-image-name:focus { outline: 1px solid currentColor; outline-offset: 1px; text-decoration: none; }
 .note-images .icon-button { width: 24px; height: 24px; color: inherit; }
 .note-card-image { width: 100%; height: 72px; object-fit: cover; border-radius: 5px; margin-top: 8px; }
 .note-delete-confirm { position: absolute; inset: auto 10px 45px; z-index: 3; background: #fff; color: #473b34; border: 1px solid #e0d7cd; border-radius: 9px; padding: 12px; box-shadow: 0 5px 20px #0002; }

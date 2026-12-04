@@ -1,6 +1,7 @@
 import { chromium, expect } from '@playwright/test';
 import { preview } from 'vite';
 import { access, mkdir } from 'node:fs/promises';
+import { replaceNoteBody } from './note-editing.mjs';
 
 await mkdir('test-results', { recursive: true });
 const server = await preview({ preview: { host: '127.0.0.1', port: 4173, strictPort: true } });
@@ -77,14 +78,14 @@ try {
   await nav('便签').click();
   await page.locator('.page-heading').getByRole('button', { name: '新建便签', exact: true }).click();
   await page.getByRole('textbox', { name: '便签标题' }).fill('验收测试便签');
-  await page.getByRole('textbox', { name: '便签内容' }).fill('中文内容保存检查');
+  await replaceNoteBody(page.getByRole('textbox', { name: '便签内容' }),'中文内容保存检查');
   await page.getByRole('button', { name: '天空蓝', exact: true }).click();
   await page.getByRole('button', { name: '保存便签', exact: true }).click();
   await expect(page.getByRole('button', { name: '编辑便签：验收测试便签', exact: true })).toBeVisible();
   await page.reload(); await nav('便签').click();
   await page.getByRole('button', { name: '编辑便签：验收测试便签', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: '便签内容' })).toHaveValue('中文内容保存检查');
-  await page.getByRole('textbox', { name: '便签内容' }).fill('修改后的内容');
+  await expect(page.getByRole('textbox', { name: '便签内容' }).locator('.cm-line')).toHaveText('中文内容保存检查');
+  await replaceNoteBody(page.getByRole('textbox', { name: '便签内容' }),'修改后的内容');
   await page.getByRole('button', { name: '保存便签', exact: true }).click();
   await page.keyboard.press('Control+k');
   await page.getByRole('textbox', { name: '搜索关键词' }).fill('项目讨论');

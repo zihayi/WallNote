@@ -1,10 +1,11 @@
 import { _electron as electron, expect } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { configureEnvironment } from './environment.mjs';
+import { replaceNoteBody } from './note-editing.mjs';
 
 configureEnvironment(); await mkdir('test-results', { recursive: true });
 const profile = await mkdtemp(path.resolve('test-results', 'native-notes-'));
@@ -35,6 +36,127 @@ async function exerciseNotes() {
   await note.getByRole('button', { name: '新建便签', exact: true }).click();
   note = await selected('新建便签');
   await note.getByRole('textbox', { name: '便签标题' }).fill('桌面图片');
+  if (process.argv.includes('--viewer')) {
+    const buffer=await sharp('public/wallpapers/bamboo.jpg').resize({width:1440}).png().toBuffer();
+    async function viewPicture(source, name, escape) {
+      await source.getByLabel('插入便签图片').setInputFiles({name,mimeType:'image/png',buffer});
+      const [viewer]=await Promise.all([app.waitForEvent('window'),source.getByRole('button',{name:`查看大图：${name}`}).click()]);
+      const img=viewer.getByRole('img',{name,exact:true}); await expect(img).toBeVisible();
+      expect(await viewer.evaluate(()=>typeof window.wallnote)).toBe('undefined');
+      await expect.poll(()=>img.evaluate(el=>el.naturalWidth)).toBe(1440);
+      const width=async()=>(await img.boundingBox()).width, initial=await width();
+      await viewer.getByRole('button',{name:'放大',exact:true}).click(); await expect.poll(width).toBeGreaterThan(initial);
+      await viewer.getByRole('button',{name:'缩小',exact:true}).click();
+      await viewer.getByRole('button',{name:'适应窗口',exact:true}).click(); await expect.poll(width).toBe(initial);
+      if (escape) {
+        await viewer.screenshot({path:'test-results/note-image-viewer.png'});
+        if (new URL(viewer.url()).searchParams.get('glass')==='acrylic') {
+          const {handle}=await info(viewer);
+          const probe=`Add-Type -Name Backdrop -Namespace Probe -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);'; $material=0; $hr=[Probe.Backdrop]::DwmGetWindowAttribute([IntPtr]::new([long]${handle}),38,[ref]$material,4); if ($hr -ne 0) { throw "DWM query failed: $hr" }; $material`;
+          const {stdout}=await execute('powershell.exe',['-NoProfile','-NonInteractive','-Command',probe],{windowsHide:true});
+          expect(stdout.trim()).toBe('3'); // DWMSBT_TRANSIENTWINDOW (acrylic), not merely transparent CSS.
+        }
+      }
+      await Promise.all([viewer.waitForEvent('close'),escape?viewer.keyboard.down('Escape'):viewer.getByRole('button',{name:'关闭图片查看窗'}).click()]);
+      await expect(source.getByRole('img',{name,exact:true})).toBeVisible();
+    }
+    await viewPicture(note,'桌面截图.png',true);
+    await manager.evaluate(()=>window.wallnote.desktopControl('showManager'));
+    await manager.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'便签',exact:true}).click();
+    await manager.locator('.page-heading').getByRole('button',{name:'新建便签',exact:true}).click();
+    const draft=manager.getByRole('dialog'); await draft.getByRole('textbox',{name:'便签标题'}).fill('未保存草稿');
+    await viewPicture(draft,'草稿截图.png',false);
+    await expect(draft.getByRole('textbox',{name:'便签标题'})).toHaveValue('未保存草稿');
+    expect((await state()).notes.some(n=>n.title==='未保存草稿')).toBe(false);
+    console.log('Image viewer passed: desktop and unsaved manager images, zoom, fit, both close paths, draft preserved.'); return;
+  }
+  if(process.argv.includes('--image-rows')) {
+    const body=note.getByRole('textbox',{name:'便签内容'}), current=async()=>(await state()).notes.find(n=>n.title==='桌面图片');
+    const rows=()=>body.locator(':scope > .cm-line').evaluateAll(lines=>lines.map(l=>l.querySelector('.note-images img')?.alt??l.textContent));
+    const picture=name=>body.getByRole('img',{name,exact:true});
+    const keys=async(...names)=>{for(const key of names)await note.keyboard.press(key);};
+    await replaceNoteBody(body,'段前\n段后');await body.getByText('段前',{exact:true}).click();
+    const png=await sharp({create:{width:360,height:22,channels:3,background:'#91ac9a'}}).png().toBuffer();
+    await note.getByLabel('插入便签图片').setInputFiles(['甲.png','乙.png'].map(name=>({name,mimeType:'image/png',buffer:png})));
+    const original=['段前','甲.png','乙.png','段后'];
+    await expect.poll(rows).toEqual(original);await expect(body).toBeFocused();
+    // Enter places the caret on the empty line, so the FIRST deletion removes
+    // a break, and only the NEXT one can touch the picture itself.
+    await keys('Enter');await expect.poll(rows).toEqual(['段前','甲.png','乙.png','','段后']);
+    await keys('Backspace');await expect.poll(rows).toEqual(original);
+    // The caret is immediately after the last insert. No click on a toolbar button.
+    await keys('Backspace');await expect.poll(rows).toEqual(['段前','甲.png','段后']);
+    await keys('Control+z');await expect.poll(rows).toEqual(original);
+    await picture('甲.png').click();await keys('ArrowLeft','Enter');await expect.poll(rows).toEqual(['段前','','甲.png','乙.png','段后']);
+    await keys('Delete');await expect.poll(rows).toEqual(original);
+    await keys('Delete');await expect.poll(rows).toEqual(['段前','乙.png','段后']);
+    await keys('Control+z');await expect.poll(rows).toEqual(original);
+    // Start a drag on the second picture and end between two ordinary characters.
+    const last=body.getByText('段后',{exact:true});await last.scrollIntoViewIfNeeded();
+    const target=await last.evaluate(el=>{const r=document.createRange();r.setStart(el.firstChild,0);r.setEnd(el.firstChild,1);const b=r.getBoundingClientRect();return [b.right-.5,b.y+b.height/2];});
+    const box=await picture('乙.png').boundingBox();await note.mouse.move(box.x+box.width/2,box.y+box.height/2);await note.mouse.down();await note.mouse.move(...target,{steps:8});await note.mouse.up();
+    await keys('Delete');await expect.poll(rows).toEqual(['段前','甲.png','后']);await keys('Control+z');await expect.poll(rows).toEqual(original);
+    await picture('甲.png').click();await keys('ArrowLeft','Enter');await note.keyboard.insertText('图前新行');
+    await expect.poll(rows).toEqual(['段前','图前新行','甲.png','乙.png','段后']);
+    await picture('甲.png').click();await keys('ArrowRight','Enter');await note.keyboard.insertText('图间新行');
+    const arranged=['段前','图前新行','甲.png','图间新行','乙.png','段后'];await expect.poll(rows).toEqual(arranged);
+    await picture('乙.png').click();await keys('Backspace');await expect.poll(rows).toEqual(arranged.filter(v=>v!=='乙.png'));
+    await keys('Control+z');await expect.poll(rows).toEqual(arranged);
+    await keys('Control+a','Delete');await expect.poll(async()=>(await current()).content).toBe('');
+    expect((await current()).images).toEqual([]);await keys('Control+z');await expect.poll(rows).toEqual(arranged);
+    await keys('Control+a');
+    await body.evaluate(el=>{window.fixtureClip=new DataTransfer();el.dispatchEvent(new ClipboardEvent('cut',{clipboardData:window.fixtureClip,bubbles:true,cancelable:true}));});
+    await expect.poll(async()=>(await current()).images?.length).toBe(0);
+    await body.evaluate(el=>el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:window.fixtureClip,bubbles:true,cancelable:true})));
+    await expect.poll(rows).toEqual(arranged);
+    const saved=await current(),backup=path.join(profile,'picture-rows.json');
+    await app.evaluate(({dialog},file)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:file});},backup);
+    await manager.evaluate(()=>window.wallnote.exportBackup());expect(JSON.parse(await readFile(backup,'utf8')).notes.find(n=>n.id===saved.id)).toEqual(saved);
+    await app.close();app=await electron.launch(launchOptions);await app.firstWindow();note=await selected('桌面图片');
+    await expect.poll(()=>note.locator('.cm-line').evaluateAll(ls=>ls.map(l=>l.querySelector('.note-images img')?.alt??l.textContent))).toEqual(arranged);
+    // Restore an actual old-format JSON: an offset attachment and a pre-offset
+    // bottom attachment. Neither record has the new layout metadata.
+    manager=app.windows().find(p=>p.url().startsWith('file:')&&!new URL(p.url()).search);
+    const old=JSON.parse(await readFile(backup,'utf8')), legacy=path.join(profile,'legacy-pictures.json');
+    const oldNote=old.notes.find(n=>n.id===saved.id);oldNote.content='旧首行\n旧末行';oldNote.images=oldNote.images.map(({id,name,dataUrl},i)=>({id,name,dataUrl,...(i===0?{after:3}:{})}));
+    await writeFile(legacy,JSON.stringify(old));
+    await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});dialog.showMessageBox=async()=>({response:1,checkboxChecked:false});},legacy);
+    await manager.evaluate(()=>window.wallnote.restoreBackup());
+    const empty=app.windows().find(p=>p.url().includes('widget=notes-empty'));await empty.getByRole('combobox',{name:'选择便签'}).selectOption(saved.id);
+    note=await selected('桌面图片');await expect.poll(()=>note.locator('.cm-line').evaluateAll(ls=>ls.map(l=>l.querySelector('.note-images img')?.alt??l.textContent))).toEqual(['旧首行','甲.png','旧末行','乙.png']);
+    console.log('Picture rows passed: direct Backspace/Delete, Enter and type on either side, adjacent pictures, mixed range delete/cut/paste, undo, restart and legacy backup restore.');return;
+  }
+  if(process.argv.includes('--inline')) {
+    const text='参考 https://example.org/docs\n', prose='这是会自动换行的一段文字。'.repeat(18);
+    const body=note.getByRole('textbox',{name:'便签内容'}), noteState=async()=>(await state()).notes.find(row=>row.title==='桌面图片');
+    await replaceNoteBody(body,text+prose+'\n末行');
+    await app.evaluate(({shell})=>{globalThis.noteOpened=[];shell.openExternal=async url=>{globalThis.noteOpened.push(url);};});
+    const link=body.locator('.note-web-link');
+    for(const pinned of [false,true]) {
+      if(pinned){await note.getByRole('button',{name:'置顶便签',exact:true}).click();await expect.poll(()=>info(note)).toMatchObject({topmost:true});}
+      const n=await app.evaluate(()=>globalThis.noteOpened.length);
+      await link.click();expect(await app.evaluate(()=>globalThis.noteOpened.length)).toBe(n);
+      await link.click({modifiers:['Control']});await expect.poll(()=>app.evaluate(()=>globalThis.noteOpened.length)).toBe(n+1);
+      expect(await app.evaluate(()=>globalThis.noteOpened.at(-1))).toBe('https://example.org/docs');
+    }
+    // Click in the first visual row of a long paragraph, not at its final hard newline.
+    const line=body.getByText(prose,{exact:true});await line.evaluate(el=>el.scrollIntoView({block:'start'}));
+    const pt=await line.evaluate(el=>{const r=document.createRange();r.setStart(el.firstChild,1);r.setEnd(el.firstChild,2);const b=r.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;if(!el.contains(document.elementFromPoint(x,y)))throw Error('Test text is not visible at pointer');return [x,y];});
+    await note.mouse.click(...pt);await expect.poll(()=>line.evaluate(el=>el.contains(getSelection().focusNode))).toBe(true);
+    const png=await sharp({create:{width:18,height:10,channels:4,background:'#658673'}}).png().toBuffer();
+    await note.getByLabel('插入便签图片').setInputFiles(Array.from({length:9},(_,i)=>({name:`行中${i}.png`,mimeType:'image/png',buffer:png})));
+    await expect.poll(async()=>(await noteState()).images?.length).toBe(9);
+    const saved=await noteState(), at=saved.images[0].after;
+    expect(at).toBeGreaterThan(text.length);expect(at).toBeLessThan(text.length+prose.length);expect(saved.images.every(i=>i.after===at)).toBe(true);
+    await body.press('Control+z');await expect.poll(async()=>(await noteState()).images?.length??0).toBe(0);
+    await body.press('Control+y');await expect.poll(async()=>(await noteState()).images?.length).toBe(9);
+    const backup=path.join(profile,'inline-backup.json');await app.evaluate(({dialog},file)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:file});},backup);
+    await manager.evaluate(()=>window.wallnote.exportBackup());expect(JSON.parse(await readFile(backup,'utf8')).notes.find(n=>n.id===saved.id).images).toEqual(saved.images);
+    await note.getByRole('combobox',{name:'选择便签'}).selectOption('welcome');note=await selected('使用说明');
+    await note.getByRole('combobox',{name:'选择便签'}).selectOption(saved.id);note=await selected('桌面图片');
+    await expect(note.locator('.note-images img').first()).toBeVisible();expect((await noteState()).content).toBe(text+prose+'\n末行');
+    console.log('Inline notes passed: normal/Ctrl clicks in both window layers, soft-wrapped caret, nine pictures, undo/redo, switch and portable backup.');return;
+  }
   if (process.argv.includes('--title-only')) {
     const title = note.getByRole('textbox', { name: '便签标题' }), picker = note.getByRole('combobox', { name: '选择便签' });
     const a = await title.boundingBox(), b = await picker.boundingBox();

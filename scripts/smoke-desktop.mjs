@@ -127,7 +127,7 @@ try {
   await mouse(note, note.getByRole('button', { name: '置顶便签', exact: true }));
   await expect.poll(() => windowInfo(note)).toMatchObject({ child: false, parent: '0', topmost: true });
   await mouse(note, note.getByRole('textbox', { name: '便签内容', exact: true }), 'type', [' 98765']);
-  await expect(note.getByRole('textbox', { name: '便签内容', exact: true })).toHaveValue(/98765/);
+  await expect(note.getByRole('textbox', { name: '便签内容', exact: true })).toContainText('98765');
   const beforeMove = (await windowInfo(note)).bounds;
   await mouse(note, note.locator('.frost-title'), 'drag', [50, 35]);
   await expect.poll(async () => Math.abs((await windowInfo(note)).bounds.x - beforeMove.x - 50)).toBeLessThanOrEqual(2);
@@ -168,7 +168,7 @@ try {
   await manager.evaluate(() => window.wallnote.dispatch({ type: 'note:selectDesktop', id: 'native-note' }));
   await expect.poll(() => app.windows().some(page => new URL(page.url()).searchParams.get('note') === 'native-note')).toBe(true);
   note = app.windows().find(page => new URL(page.url()).searchParams.get('note') === 'native-note');
-  await expect(note.getByRole('textbox', { name: '便签内容', exact: true })).toHaveValue(/98765/);
+  await expect(note.getByRole('textbox', { name: '便签内容', exact: true })).toContainText('98765');
   expect((await manager.evaluate(() => window.wallnote.getDesktopStatus())).widgets).toBe(4);
   await app.close(); app = undefined;
   const saved = JSON.parse(await readFile(path.join(profile, 'state.json'), 'utf8'));

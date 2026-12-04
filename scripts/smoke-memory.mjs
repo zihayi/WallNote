@@ -2,6 +2,7 @@ import { _electron as electron, expect } from '@playwright/test';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import { configureEnvironment } from './environment.mjs';
+import { replaceNoteBody } from './note-editing.mjs';
 
 configureEnvironment();
 await mkdir('test-results', { recursive: true });
@@ -30,12 +31,12 @@ try {
     return win?.isVisible() && win.getOpacity() > .99;
   })).toBe(true);
   await manager.locator('.sidebar-shortcuts').getByRole('button', { name: '新建便签', exact: true }).click();
-  await manager.getByRole('textbox', { name: '便签内容', exact: true }).fill('未保存的测试草稿');
+  await replaceNoteBody(manager.getByRole('textbox', { name: '便签内容', exact: true }),'未保存的测试草稿');
   await manager.evaluate(() => window.wallnote.windowAction('close'));
   await new Promise(resolve => setTimeout(resolve, 500));
   expect(app.windows().includes(manager)).toBe(true);
   await calendar.getByRole('button', { name: '打开手机同步：未连接' }).evaluate(button => button.click());
-  await expect(manager.getByRole('textbox', { name: '便签内容', exact: true })).toHaveValue('未保存的测试草稿');
+  await expect(manager.getByRole('textbox', { name: '便签内容', exact: true }).locator('.cm-line')).toHaveText('未保存的测试草稿');
   await manager.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
   await manager.getByRole('button', { name: '放弃更改', exact: true }).click();
   await expect(manager.locator('#phone-sync')).toBeFocused();

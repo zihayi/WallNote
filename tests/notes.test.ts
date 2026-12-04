@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { activeDesktopNote, createInitialState, isValidState, reduceState } from '../shared/state';
-import { MAX_NOTE_IMAGES, validNoteImages } from '../shared/note-images';
+import { validNoteImages } from '../shared/note-images';
+import { noteLinks, noteWebUrl } from '../shared/note-links';
 
 const image = { id: 'test-image', name: '截图.png', dataUrl: 'data:image/png;base64,aGVsbG8=' };
 
@@ -25,13 +26,23 @@ describe('note selection, appearance and images', () => {
     expect(state.settings.activeDesktopNote).toBeUndefined();
     expect(activeDesktopNote(state)).toBeUndefined();
   });
-  it('rejects invalid colors, remote/active images, duplicate IDs and image count overflow', () => {
+  it('rejects invalid colors, non-image data, invalid positions and duplicate IDs without image quotas', () => {
     const state = createInitialState();
     expect(isValidState(reduceState(state, { type: 'note:update', id: 'welcome', changes: { backgroundColor: 'url(https://example.com)' } }))).toBe(false);
     for (const dataUrl of ['https://example.com/a.png', 'data:image/svg+xml;base64,YQ==', 'data:text/html;base64,YQ==', 'data:image/png;base64,??']) expect(validNoteImages([{ ...image, dataUrl }])).toBe(false);
     expect(validNoteImages([image, image])).toBe(false);
-    expect(validNoteImages(Array.from({ length: MAX_NOTE_IMAGES + 1 }, (_, i) => ({ ...image, id: String(i) })))).toBe(false);
+    expect(validNoteImages([{...image,after:-1}])).toBe(false);
+    expect(validNoteImages([{...image,rowBreaks:4}])).toBe(false);
+    const dataUrl='data:image/png;base64,'+'A'.repeat(2*1024*1024);
+    const many=Array.from({length:33},(_,i)=>({...image,id:String(i),after:0,dataUrl}));
+    expect(isValidState({...state,notes:[{...state.notes[0],images:many}]})).toBe(true);
     expect(validNoteImages(undefined)).toBe(true);
     expect(validNoteImages([])).toBe(true);
+  });
+  it('locates web links without swallowing Chinese punctuation or an enclosing parenthesis',()=>{
+    const text='参考：https://例子.中国/资料，(https://example.com/wiki/A_(B)). 以及 www.example.org。';
+    expect(noteLinks(text).map(l=>text.slice(l.from,l.to))).toEqual(['https://例子.中国/资料','https://example.com/wiki/A_(B)','www.example.org']);
+    expect(noteWebUrl('www.example.org')).toBe('https://www.example.org/');
+    for(const v of ['file:///some/file','javascript:void(0)','https://user:pass@example.com','https://example.com\n'])expect(noteWebUrl(v)).toBeNull();
   });
 });

@@ -114,7 +114,7 @@ internal static class DesktopInputBridge {
     private static bool Pressed(int key) { return (GetAsyncKeyState(key)&0x8000)!=0; }
     private static void Emit(Target t,string type,MouseData d,bool right=false) {
         Rect r;if(t==null || !GetWindowRect(t.Window,out r))return;
-        Output.Add(new {handle=t.handle,type=type,x=d.Point.X-r.Left,y=d.Point.Y-r.Top,button=right?"right":"left",leftDown=Left!=IntPtr.Zero,rightDown=Right!=IntPtr.Zero,alt=Pressed(0x12),shift=Pressed(0x10),delta=(short)(d.Data>>16),clickCount=right?1:ClickCount});
+        Output.Add(new {handle=t.handle,type=type,x=d.Point.X-r.Left,y=d.Point.Y-r.Top,button=right?"right":"left",leftDown=Left!=IntPtr.Zero,rightDown=Right!=IntPtr.Zero,alt=Pressed(0x12),shift=Pressed(0x10),ctrl=Pressed(0x11),delta=(short)(d.Data>>16),clickCount=right?1:ClickCount});
     }
     private static bool Route(uint type,MouseData d) {
         bool right=type==RightDown || type==RightUp;

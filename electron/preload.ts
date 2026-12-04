@@ -6,6 +6,8 @@ ipcRenderer.on('widget:reveal', () => { document.documentElement.dataset.widgetM
 ipcRenderer.on('desktop:outside-press', () => { window.dispatchEvent(new Event('wallnote:outside-press')); });
 
 const api: WallNoteAPI = {
+  openNoteLink: url => ipcRenderer.invoke('note:open-link', url),
+  viewNoteImage: image => ipcRenderer.invoke('note:view-image', image),
   copyNoteImage: dataUrl => ipcRenderer.invoke('note:copy-image', dataUrl),
   getDrawer: () => ipcRenderer.invoke('drawer:get'),
   refreshDrawer: () => ipcRenderer.invoke('drawer:refresh'),

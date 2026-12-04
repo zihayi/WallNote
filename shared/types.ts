@@ -18,7 +18,10 @@ export interface Note {
   position?: { x: number; y: number; width: number; height: number };
 }
 
-export interface NoteImage { id: string; name: string; dataUrl: string }
+// `after` counts plain-text UTF-16 units. rowBreaks records the layout-only
+// newlines before (1) / after (2) an editable picture row, not user-entered Enters.
+export interface NoteImage { id: string; name: string; dataUrl: string; after?: number; rowBreaks?: number }
+export type NoteImagePreview = Pick<NoteImage, 'name' | 'dataUrl'>;
 
 export interface Task {
   id: string;
@@ -155,6 +158,8 @@ export interface DesktopSurface {
 export type DesktopCommand = 'enable' | 'disable' | 'showManager' | 'showPhoneSync' | 'showCommunity' | 'showDesktop' | 'resetLayout' | 'quit';
 
 export interface WallNoteAPI {
+  openNoteLink(url: string): Promise<void>;
+  viewNoteImage(image: NoteImagePreview): Promise<void>;
   copyNoteImage(dataUrl: string): Promise<void>;
   getDrawer(): Promise<DrawerView>;
   refreshDrawer(): Promise<DrawerView>;

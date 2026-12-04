@@ -1,0 +1,21 @@
+:root { color-scheme: light; font: 14px 'Segoe UI','Microsoft YaHei UI',sans-serif; color: #304b40; background: transparent; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.image-viewer { position: relative; isolation: isolate; overflow: hidden; height: 100vh; display: grid; grid-template-rows: 46px minmax(0,1fr) 64px; border: 1px solid #ffffff80; background: linear-gradient(145deg,rgba(253,255,254,.72),rgba(234,246,240,.61)); }
+.viewer-ambient { position: absolute; z-index: -1; pointer-events: none; inset: -8%; width: 116%; height: 116%; object-fit: cover; opacity: .2; filter: blur(38px) saturate(.75); }
+.image-viewer header { display: flex; align-items: center; gap: 9px; padding: 0 10px 0 18px; user-select: none; -webkit-app-region: drag; }
+.image-viewer svg { width: 16px; height: 16px; }
+.image-viewer header > svg { flex: none; color: #527261; }
+.image-viewer h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #283d32; font-size: 13px; font-weight: 550; }
+.image-viewer footer { display: grid; place-items: center; }
+.image-viewer [role=group] { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid #ffffffcd; border-radius: 24px; background: rgba(255,255,255,.58); backdrop-filter: blur(16px) saturate(1.15); box-shadow: 0 3px 12px #294d3b17, inset 0 1px 0 #ffffff9e; }
+.image-viewer button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; -webkit-app-region: no-drag; }
+.image-viewer button:hover:not(:disabled) { background: #49745b19; }
+.image-viewer button:disabled { color: #7d8e83; cursor: default; }
+.image-viewer :focus-visible { outline: 2px solid #42745c; outline-offset: -2px; }
+.image-viewer .divider { width: 1px; height: 14px; margin: 0 3px; background: #3a624b26; }
+.image-viewer output { min-width: 5ch; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.image-stage { min-width: 0; display: flex; align-items: flex-start; margin: 0 clamp(8px,2.5vw,30px); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #6c897b8a transparent; }
+.image-stage img { flex: none; display: block; height: auto; margin: auto; }
+.image-stage p { margin: auto; }
+@media (max-height: 400px) { .image-viewer { grid-template-rows: 36px minmax(0,1fr) 46px; } }

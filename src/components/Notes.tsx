@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Check, ChevronDown, Eye, EyeOff, Monitor, Plus, StickyNote, Trash2 } from 'lucide-react';
 import { createNote, noteColors } from '../../shared/state';
+import { noteLinks } from '../../shared/note-links';
 import type { Action, AppState, Note, NoteColor } from '../../shared/types';
 import { api, errorMessage } from '../api';
 import { Modal } from './Modal';
 import { FrostedPanel } from './FrostedPanel';
 import { colorLabels, NoteColorPicker, noteStyle } from './NoteAppearance';
-import { NoteBody } from './NoteBody';
+import type { BodyPatch } from './note-writing-view';
 import '../notes.css';
+
+const WritingBody=lazy(()=>import('./NoteBody').then(m=>({default:m.NoteBody})));
+const NoteBody=(props:ComponentProps<typeof WritingBody>)=><Suspense fallback={<div className="note-body"/>}><WritingBody {...props}/></Suspense>;
 
 export function ColorPicker({ value, onChange, label = '便签颜色', disabled = false }: { value: NoteColor; onChange: (color: NoteColor) => void; label?: string; disabled?: boolean }) {
   return <div className="color-picker" aria-label={label}>{noteColors.map(color => <button type="button" key={color} disabled={disabled} className={`color-dot ${color}`} aria-label={colorLabels[color]} aria-pressed={value === color} onClick={() => onChange(color)}>{value === color && <Check size={13} />}</button>)}</div>;
@@ -20,12 +24,21 @@ function relativeDate(date: string): string {
   return new Date(date).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
 }
 
-export function NoteCard({ note, onEdit, onPin, onDelete }: { note: Note; onEdit: () => void; onPin: () => void; onDelete: () => void }) {
+export function NoteCard({ note, onEdit, onPin, onDelete, onError }: { note: Note; onEdit: () => void; onPin: () => void; onDelete: () => void; onError:(message:string)=>void }) {
+  let pos=0;
+  const excerpt=noteLinks(note.content).flatMap(link=>{
+    const text=note.content.slice(pos,link.from);pos=link.to;
+    return [text,<span key={link.from} className="note-web-link" data-note-url={link.url}>{note.content.slice(link.from,link.to)}</span>];
+  });
+  excerpt.push(note.content.slice(pos));
   return <article className={`note-card ${note.color} ${note.backgroundColor ? 'custom-note' : ''}`} style={noteStyle(note)}>
-    <button className="note-content-button" onClick={onEdit} aria-label={`编辑便签：${note.title || '无标题便签'}`}>
+    <button className="note-content-button" onClick={event=>{
+      const url=event.ctrlKey && event.button===0 && (event.target as Element).closest<HTMLElement>('[data-note-url]')?.dataset.noteUrl;
+      if(url)void api.openNoteLink(url).catch(e=>onError(errorMessage(e)));else onEdit();
+    }} aria-label={`编辑便签：${note.title || '无标题便签'}`}>
       <div className="note-card-top"><span className="note-fold" /><StickyNote size={17} />{note.pinned && <span className="pinned-label"><Monitor size={11} /> 桌面便签</span>}</div>
       <h3>{note.title || '无标题便签'}</h3>
-      <p>{note.content || (note.images?.length ? `${note.images.length} 张图片` : '点击编辑内容')}</p>
+      <p>{note.content ? excerpt : note.images?.length ? `${note.images.length} 张图片` : '点击编辑内容'}</p>
       {!!note.images?.length && <img className="note-card-image" src={note.images[0].dataUrl} alt={note.images[0].name} />}
     </button>
     <footer><span>{relativeDate(note.updatedAt)}</span><div className="note-actions"><button className={`icon-button ${note.pinned ? 'active' : ''}`} onClick={onPin} aria-label={note.pinned ? `收起便签：${note.title}` : `贴到桌面：${note.title}`} title={note.pinned ? '从桌面收起' : '显示在桌面便签中'}>{note.pinned ? <EyeOff size={15} /> : <Eye size={15} />}</button><button className="icon-button danger-hover" onClick={onDelete} aria-label={`删除便签：${note.title}`}><Trash2 size={15} /></button></div></footer>
@@ -59,11 +72,11 @@ export function NoteEditor({ note, onSave, onClose }: { note: Note | null; onSav
   return <Modal title={note ? '编辑便签' : '新建便签'} onClose={close} className="note-editor-modal">
     <div className={`note-editor ${draft.color} ${draft.backgroundColor ? 'custom-note' : ''}`} style={noteStyle(draft)} onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void save(); } }}>
       <input data-autofocus aria-label="便签标题" placeholder="便签标题" maxLength={120} disabled={busy} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} />
-      <NoteBody content={draft.content} images={draft.images} disabled={busy} onTextChange={content => setDraft(current => ({ ...current, content }))} onImagesChange={images => setDraft(current => ({ ...current, images }))} onImportingChange={setImporting} onError={setError} />
+      <NoteBody content={draft.content} images={draft.images} disabled={busy} onChange={patch=>setDraft(current=>({...current,...patch}))} onImportingChange={setImporting} onError={setError} />
       <div className="editor-bottom"><NoteColorPicker note={draft} disabled={busy} onChange={changes => setDraft({ ...draft, ...changes })} /><span>{draft.content.length} 字</span></div>
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
-    {discard ? <div className="discard-prompt"><span>有尚未保存的内容，确定放弃吗？</span><button className="button small" onClick={() => setDiscard(false)}>继续编辑</button><button className="button danger small" onClick={onClose}>放弃更改</button></div> : <div className="modal-footer"><span className="shortcut-hint">Ctrl + Enter 快速保存</span><button className="button" disabled={busy} onClick={close}>取消</button><button className="button primary" disabled={busy || empty} onClick={() => void save()}><Check size={16} />{saving ? '保存中…' : importing ? '正在插入图片…' : '保存便签'}</button></div>}
+    {discard ? <div className="discard-prompt"><span>有尚未保存的内容，确定放弃吗？</span><button className="button small" onClick={() => setDiscard(false)}>继续编辑</button><button className="button danger small" onClick={onClose}>放弃更改</button></div> : <div className="modal-footer"><span className="shortcut-hint">Ctrl + Enter 快速保存</span><button className="button" disabled={busy} onClick={close}>取消</button><button className="button primary" disabled={busy || empty} onClick={() => void save()}><Check size={16} />{saving ? '保存中…' : '保存便签'}</button></div>}
   </Modal>;
 }
 
@@ -75,9 +88,9 @@ export function NoteSelector({ notes, value = '', disabled = false, onSelect }: 
 }
 
 export function FloatingNote({ note, state, desktop = true }: { note: Note; state: AppState; desktop?: boolean }) {
-  const [draft, setDraft] = useState({ title: note.title, content: note.content });
+  const [draft, setDraft] = useState({ title: note.title, content: note.content, images:note.images });
   const draftRef = useRef(draft);
-  const dirty = useRef<Partial<Pick<Note, 'title' | 'content'>>>({});
+  const dirty = useRef<Partial<Pick<Note, 'title' | 'content' | 'images'>>>({});
   const pending = useRef(new Set<Promise<boolean>>());
   const changing = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -91,11 +104,12 @@ export function FloatingNote({ note, state, desktop = true }: { note: Note; stat
     if (pending.current.size || Object.keys(dirty.current).length) return;
     // Ignore delayed save acknowledgements for the actively edited field. Replacing its value
     // with an earlier acknowledgement moves the native textarea caret to the end.
-    const next = { title: focusedField === 'title' ? draftRef.current.title : note.title, content: focusedField === 'content' ? draftRef.current.content : note.content };
-    if (next.title === draftRef.current.title && next.content === draftRef.current.content) return;
+    const editing = focusedField === 'content' && draftRef.current.content !== note.content;
+    const next = { title: focusedField === 'title' ? draftRef.current.title : note.title, content: editing ? draftRef.current.content : note.content, images:editing ? draftRef.current.images : note.images };
+    if (next.title === draftRef.current.title && next.content === draftRef.current.content && next.images === draftRef.current.images) return;
     draftRef.current = next;
     setDraft(next);
-  }, [note.title, note.content, focusedField]);
+  }, [note.title, note.content, note.images, focusedField]);
 
   useEffect(() => {
     const blur = () => setFocusedField(null);
@@ -113,7 +127,7 @@ export function FloatingNote({ note, state, desktop = true }: { note: Note; stat
       return true;
     }, cause => {
       // Retry the latest text, never an older failed keystroke acknowledgement.
-      for (const field of Object.keys(changes) as ('title' | 'content')[]) dirty.current[field] = draftRef.current[field];
+      Object.assign(dirty.current,Object.fromEntries((Object.keys(changes) as (keyof typeof changes)[]).map(field=>[field,draftRef.current[field]])));
       setError(errorMessage(cause)); setStatus('保存失败，点击重试');
       return false;
     }).finally(() => {
@@ -132,11 +146,10 @@ export function FloatingNote({ note, state, desktop = true }: { note: Note; stat
     window.addEventListener('beforeunload', unload);
     return () => window.removeEventListener('beforeunload', unload);
   }, []);
-  function change(field: 'title' | 'content', value: string) {
-    setFocusedField(field);
-    draftRef.current = { ...draftRef.current, [field]: value };
+  function change(patch: BodyPatch | {title:string}) {
+    draftRef.current = { ...draftRef.current, ...patch };
     setDraft(draftRef.current);
-    dirty.current[field] = value;
+    Object.assign(dirty.current,patch);
     setStatus('正在编辑…');
     // Queue each edit immediately in the main process so quitting cannot lose a debounce buffer.
     void flush();
@@ -156,11 +169,11 @@ export function FloatingNote({ note, state, desktop = true }: { note: Note; stat
     <button className="icon-button" aria-label="新建便签" title="新建便签" disabled={disabled} onClick={() => void run({ type: 'note:add', note: { ...createNote(), title: '新建便签', pinned: true } })}><Plus size={15} /></button>
     <button className="icon-button danger-hover" aria-label="删除当前便签" title="删除当前便签" disabled={disabled} onClick={() => setConfirmDelete(true)}><Trash2 size={14} /></button>
   </>}>
-    <div className="note-title-row"><input aria-label="便签标题" placeholder="无标题便签" value={draft.title} maxLength={120} disabled={disabled} onFocus={() => setFocusedField('title')} onPointerDown={() => setFocusedField('title')} onChange={event => change('title', event.target.value)} onBlur={() => { setFocusedField(null); void flush(); }} />
+    <div className="note-title-row"><input aria-label="便签标题" placeholder="无标题便签" value={draft.title} maxLength={120} disabled={disabled} onFocus={() => setFocusedField('title')} onPointerDown={() => setFocusedField('title')} onChange={event => change({title:event.target.value})} onBlur={() => { setFocusedField(null); void flush(); }} />
       <NoteSelector notes={state.notes} value={note.id} disabled={disabled || confirmDelete} onSelect={id => void run({ type: 'note:selectDesktop', id })} /></div>
-    <NoteBody content={draft.content} images={note.images} disabled={disabled} onTextChange={value => change('content', value)} onImagesChange={images => run({ type: 'note:update', id: note.id, changes: { images } })} onImportingChange={setImporting} onError={setError} textareaProps={{ onFocus: () => setFocusedField('content'), onPointerDown: () => setFocusedField('content'), onBlur: () => { setFocusedField(null); void flush(); } }} />
+    <NoteBody content={draft.content} images={draft.images} disabled={disabled} onChange={change} onImportingChange={setImporting} onError={setError} onFocus={()=>setFocusedField('content')} onBlur={()=>{setFocusedField(null);void flush();}} />
     {confirmDelete && <div className="note-delete-confirm" role="alertdialog" aria-label="删除便签"><p>删除「{draft.title || '无标题便签'}」及其中的图片？</p><div><button className="button small" disabled={disabled} onClick={() => setConfirmDelete(false)}>取消</button><button className="button danger small" disabled={disabled} onClick={() => void run({ type: 'note:delete', id: note.id })}>确认删除便签</button></div></div>}
     {error && <div className="floating-error" role="alert">{error}</div>}
-    <footer><NoteColorPicker note={note} disabled={disabled} onChange={changes => void run({ type: 'note:update', id: note.id, changes })} /><button className="save-status" disabled={disabled} onClick={() => void flush()}>{importing ? '正在插入图片…' : status}</button></footer>
+    <footer><NoteColorPicker note={note} disabled={disabled} onChange={changes => void run({ type: 'note:update', id: note.id, changes })} /><button className="save-status" disabled={disabled} onClick={() => void flush()}>{status}</button></footer>
   </FrostedPanel>;
 }

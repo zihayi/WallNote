@@ -1,6 +1,6 @@
 import type { Action, AppState, Note, Task } from './types';
 import { eventError, validDate } from './calendar';
-import { MAX_TOTAL_NOTE_IMAGE_DATA, validNoteImages } from './note-images';
+import { validNoteImages } from './note-images';
 import { validSlots, modules, moduleFlags, modulePositions } from './modules';
 import { isModule, validFrame, validFrames, validModuleList } from './snap-layout';
 
@@ -189,8 +189,6 @@ export function isValidState(value: unknown): value is AppState {
   if (value.phoneSync !== undefined && !validPhoneSync(value.phoneSync)) return false;
   if (value.notes.some(note => !isRecord(note) || note.backgroundColor != null && (typeof note.backgroundColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(note.backgroundColor)))) return false;
   if (value.notes.some(note => !isRecord(note) || !validNoteImages(note.images))) return false;
-  let imageBytes = 0;
-  for (const note of value.notes as Note[]) for (const image of note.images ?? []) { imageBytes += image.dataUrl.length; if (imageBytes > MAX_TOTAL_NOTE_IMAGE_DATA) return false; }
   const notesValid = value.notes.every(n => isRecord(n) && isId(n.id) && isText(n.title, 120) && isText(n.content, 50000) && noteColors.includes(n.color as Note['color']) && typeof n.pinned === 'boolean' && isText(n.updatedAt, 50) && Number.isFinite(Date.parse(n.updatedAt)) && (n.position === undefined || (isRecord(n.position) && ['x', 'y', 'width', 'height'].every(k => typeof n.position === 'object' && Number.isFinite((n.position as Record<string, unknown>)[k])) && Number(n.position.width) >= 240 && Number(n.position.width) <= 2000 && Number(n.position.height) >= 200 && Number(n.position.height) <= 2000)));
   const tasksValid = value.tasks.every(t => isRecord(t) && isId(t.id) && isText(t.text, 500) && t.text.trim().length > 0 && typeof t.completed === 'boolean' && typeof t.priority === 'boolean' && isText(t.createdAt, 50) && Number.isFinite(Date.parse(t.createdAt)));
   const wallpapersValid = value.wallpapers.every(w => isRecord(w) && isId(w.id) && isText(w.name, 120) && isText(w.description, 500) && w.category === 'imported' && typeof w.file === 'string' && /^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|bmp)$/i.test(w.file) && Array.isArray(w.colors) && w.colors.every(c => typeof c === 'string' && /^#[\da-fA-F]{6}$/.test(c)));
