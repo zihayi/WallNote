@@ -10,6 +10,7 @@ import { editDrawerFolders, validDrawerFolders } from './drawer-folders';
 export { allWallpapers, builtInWallpapers };
 
 export const noteColors = ['butter', 'lavender', 'mint', 'rose', 'sky'] as const;
+export const noteFontSize = { min: 10, initial: 12, max: 36 } as const;
 
 export function validWidgetKey(value: unknown): value is string {
   return typeof value === 'string' && (Object.hasOwn(modules, value) || value === 'notes-empty' || /^note:[a-zA-Z0-9_-]{1,100}$/.test(value));
@@ -189,6 +190,7 @@ export function isValidState(value: unknown): value is AppState {
   if (value.phoneSync !== undefined && !validPhoneSync(value.phoneSync)) return false;
   if (value.notes.some(note => !isRecord(note) || note.backgroundColor != null && (typeof note.backgroundColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(note.backgroundColor)))) return false;
   if (value.notes.some(note => !isRecord(note) || !validNoteImages(note.images))) return false;
+  if (value.notes.some(n => n.fontSize !== undefined && (!Number.isInteger(n.fontSize) || n.fontSize < noteFontSize.min || n.fontSize > noteFontSize.max))) return false;
   const notesValid = value.notes.every(n => isRecord(n) && isId(n.id) && isText(n.title, 120) && isText(n.content, 50000) && noteColors.includes(n.color as Note['color']) && typeof n.pinned === 'boolean' && isText(n.updatedAt, 50) && Number.isFinite(Date.parse(n.updatedAt)) && (n.position === undefined || (isRecord(n.position) && ['x', 'y', 'width', 'height'].every(k => typeof n.position === 'object' && Number.isFinite((n.position as Record<string, unknown>)[k])) && Number(n.position.width) >= 240 && Number(n.position.width) <= 2000 && Number(n.position.height) >= 200 && Number(n.position.height) <= 2000)));
   const tasksValid = value.tasks.every(t => isRecord(t) && isId(t.id) && isText(t.text, 500) && t.text.trim().length > 0 && typeof t.completed === 'boolean' && typeof t.priority === 'boolean' && isText(t.createdAt, 50) && Number.isFinite(Date.parse(t.createdAt)));
   const wallpapersValid = value.wallpapers.every(w => isRecord(w) && isId(w.id) && isText(w.name, 120) && isText(w.description, 500) && w.category === 'imported' && typeof w.file === 'string' && /^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|bmp)$/i.test(w.file) && Array.isArray(w.colors) && w.colors.every(c => typeof c === 'string' && /^#[\da-fA-F]{6}$/.test(c)));

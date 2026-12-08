@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { configureEnvironment } from './environment.mjs';
-import { replaceNoteBody } from './note-editing.mjs';
+import { pasteNoteImages, replaceNoteBody } from './note-editing.mjs';
 
 configureEnvironment(); await mkdir('test-results', { recursive: true });
 const profile = await mkdtemp(path.resolve('test-results', 'native-notes-'));
@@ -39,8 +39,8 @@ async function exerciseNotes() {
   if (process.argv.includes('--viewer')) {
     const buffer=await sharp('public/wallpapers/bamboo.jpg').resize({width:1440}).png().toBuffer();
     async function viewPicture(source, name, escape) {
-      await source.getByLabel('插入便签图片').setInputFiles({name,mimeType:'image/png',buffer});
-      const [viewer]=await Promise.all([app.waitForEvent('window'),source.getByRole('button',{name:`查看大图：${name}`}).click()]);
+      await pasteNoteImages(source.getByRole('textbox',{name:'便签内容'}),buffer,name);
+      const [viewer]=await Promise.all([app.waitForEvent('window'),source.getByRole('img',{name,exact:true}).dblclick()]);
       const img=viewer.getByRole('img',{name,exact:true}); await expect(img).toBeVisible();
       expect(await viewer.evaluate(()=>typeof window.wallnote)).toBe('undefined');
       await expect.poll(()=>img.evaluate(el=>el.naturalWidth)).toBe(1440);
@@ -77,7 +77,7 @@ async function exerciseNotes() {
     const keys=async(...names)=>{for(const key of names)await note.keyboard.press(key);};
     await replaceNoteBody(body,'段前\n段后');await body.getByText('段前',{exact:true}).click();
     const png=await sharp({create:{width:360,height:22,channels:3,background:'#91ac9a'}}).png().toBuffer();
-    await note.getByLabel('插入便签图片').setInputFiles(['甲.png','乙.png'].map(name=>({name,mimeType:'image/png',buffer:png})));
+    await pasteNoteImages(body,png,'甲.png','乙.png');
     const original=['段前','甲.png','乙.png','段后'];
     await expect.poll(rows).toEqual(original);await expect(body).toBeFocused();
     // Enter places the caret on the empty line, so the FIRST deletion removes
@@ -144,7 +144,7 @@ async function exerciseNotes() {
     const pt=await line.evaluate(el=>{const r=document.createRange();r.setStart(el.firstChild,1);r.setEnd(el.firstChild,2);const b=r.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;if(!el.contains(document.elementFromPoint(x,y)))throw Error('Test text is not visible at pointer');return [x,y];});
     await note.mouse.click(...pt);await expect.poll(()=>line.evaluate(el=>el.contains(getSelection().focusNode))).toBe(true);
     const png=await sharp({create:{width:18,height:10,channels:4,background:'#658673'}}).png().toBuffer();
-    await note.getByLabel('插入便签图片').setInputFiles(Array.from({length:9},(_,i)=>({name:`行中${i}.png`,mimeType:'image/png',buffer:png})));
+    await pasteNoteImages(body,png,...Array.from({length:9},(_,i)=>`行中${i}.png`));
     await expect.poll(async()=>(await noteState()).images?.length).toBe(9);
     const saved=await noteState(), at=saved.images[0].after;
     expect(at).toBeGreaterThan(text.length);expect(at).toBeLessThan(text.length+prose.length);expect(saved.images.every(i=>i.after===at)).toBe(true);
@@ -170,7 +170,7 @@ async function exerciseNotes() {
   await note.getByLabel('自定义便签背景色').fill('#14324f');
   await expect.poll(async () => (await state()).notes.find(row => row.title === '桌面图片')?.backgroundColor).toBe('#14324f');
   const png = await sharp({ create: { width: 64, height: 48, channels: 4, background: '#43b992' } }).png().toBuffer();
-  await note.getByLabel('插入便签图片').setInputFiles({ name: '原始图片.png', mimeType: 'image/png', buffer: png });
+  await pasteNoteImages(note.getByRole('textbox',{name:'便签内容'}),png,'原始图片.png');
   await expect(note.locator('.note-images img')).toHaveCount(1);
 
   // Keep the user's clipboard entirely in process memory, restoring it in finally.

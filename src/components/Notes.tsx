@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Check, ChevronDown, Eye, EyeOff, Monitor, Plus, StickyNote, Trash2 } from 'lucide-react';
-import { createNote, noteColors } from '../../shared/state';
+import { createNote, noteColors, noteFontSize } from '../../shared/state';
 import { noteLinks } from '../../shared/note-links';
 import type { Action, AppState, Note, NoteColor } from '../../shared/types';
 import { api, errorMessage } from '../api';
@@ -38,7 +38,7 @@ export function NoteCard({ note, onEdit, onPin, onDelete, onError }: { note: Not
     }} aria-label={`编辑便签：${note.title || '无标题便签'}`}>
       <div className="note-card-top"><span className="note-fold" /><StickyNote size={17} />{note.pinned && <span className="pinned-label"><Monitor size={11} /> 桌面便签</span>}</div>
       <h3>{note.title || '无标题便签'}</h3>
-      <p>{note.content ? excerpt : note.images?.length ? `${note.images.length} 张图片` : '点击编辑内容'}</p>
+      <p style={{fontSize: note.fontSize}}>{note.content ? excerpt : note.images?.length ? `${note.images.length} 张图片` : '点击编辑内容'}</p>
       {!!note.images?.length && <img className="note-card-image" src={note.images[0].dataUrl} alt={note.images[0].name} />}
     </button>
     <footer><span>{relativeDate(note.updatedAt)}</span><div className="note-actions"><button className={`icon-button ${note.pinned ? 'active' : ''}`} onClick={onPin} aria-label={note.pinned ? `收起便签：${note.title}` : `贴到桌面：${note.title}`} title={note.pinned ? '从桌面收起' : '显示在桌面便签中'}>{note.pinned ? <EyeOff size={15} /> : <Eye size={15} />}</button><button className="icon-button danger-hover" onClick={onDelete} aria-label={`删除便签：${note.title}`}><Trash2 size={15} /></button></div></footer>
@@ -53,18 +53,20 @@ export function NoteEditor({ note, onSave, onClose }: { note: Note | null; onSav
   const [error, setError] = useState('');
   const busy = saving || importing;
   const empty = !draft.title.trim() && !draft.content.trim() && !draft.images?.length;
-  const dirty = draft.title !== (note?.title ?? '') || draft.content !== (note?.content ?? '') || draft.color !== (note?.color ?? 'butter') || (draft.backgroundColor ?? null) !== (note?.backgroundColor ?? null) || draft.images !== note?.images;
+  const sizeChanged = (draft.fontSize ?? noteFontSize.initial) !== (note?.fontSize ?? noteFontSize.initial);
+  const dirty = draft.title !== (note?.title ?? '') || draft.content !== (note?.content ?? '') || draft.color !== (note?.color ?? 'butter') || (draft.backgroundColor ?? null) !== (note?.backgroundColor ?? null) || draft.images !== note?.images || sizeChanged;
   const close = () => { if (busy) return; if (dirty) setDiscard(true); else onClose(); };
   const save = async () => {
     if (busy || empty) return;
     setSaving(true);
     const values = { title: draft.title.trim(), content: draft.content, color: draft.color, backgroundColor: draft.backgroundColor, images: draft.images };
-    const changes: Partial<Pick<Note, 'title' | 'content' | 'color' | 'backgroundColor' | 'images'>> = {};
+    const changes: Partial<Pick<Note, 'title' | 'content' | 'color' | 'backgroundColor' | 'images' | 'fontSize'>> = {};
     if (values.title !== note?.title) changes.title = values.title;
     if (values.content !== note?.content) changes.content = values.content;
     if (values.color !== note?.color) changes.color = values.color;
     if (values.backgroundColor !== note?.backgroundColor) changes.backgroundColor = values.backgroundColor;
     if (values.images !== note?.images) changes.images = values.images;
+    if (sizeChanged) changes.fontSize = draft.fontSize;
     const success = await onSave(note ? { type: 'note:update', id: note.id, changes } : { type: 'note:add', note: { ...draft, ...values } });
     setSaving(false);
     if (success) onClose();
@@ -72,7 +74,7 @@ export function NoteEditor({ note, onSave, onClose }: { note: Note | null; onSav
   return <Modal title={note ? '编辑便签' : '新建便签'} onClose={close} className="note-editor-modal">
     <div className={`note-editor ${draft.color} ${draft.backgroundColor ? 'custom-note' : ''}`} style={noteStyle(draft)} onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void save(); } }}>
       <input data-autofocus aria-label="便签标题" placeholder="便签标题" maxLength={120} disabled={busy} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} />
-      <NoteBody content={draft.content} images={draft.images} disabled={busy} onChange={patch=>setDraft(current=>({...current,...patch}))} onImportingChange={setImporting} onError={setError} />
+      <NoteBody content={draft.content} images={draft.images} fontSize={draft.fontSize} disabled={busy} onChange={patch=>setDraft(current=>({...current,...patch}))} onImportingChange={setImporting} onError={setError} />
       <div className="editor-bottom"><NoteColorPicker note={draft} disabled={busy} onChange={changes => setDraft({ ...draft, ...changes })} /><span>{draft.content.length} 字</span></div>
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
@@ -88,9 +90,9 @@ export function NoteSelector({ notes, value = '', disabled = false, onSelect }: 
 }
 
 export function FloatingNote({ note, state, desktop = true }: { note: Note; state: AppState; desktop?: boolean }) {
-  const [draft, setDraft] = useState({ title: note.title, content: note.content, images:note.images });
+  const [draft, setDraft] = useState({ title: note.title, content: note.content, images:note.images, fontSize:note.fontSize });
   const draftRef = useRef(draft);
-  const dirty = useRef<Partial<Pick<Note, 'title' | 'content' | 'images'>>>({});
+  const dirty = useRef<Partial<typeof draft>>({});
   const pending = useRef(new Set<Promise<boolean>>());
   const changing = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -105,11 +107,11 @@ export function FloatingNote({ note, state, desktop = true }: { note: Note; stat
     // Ignore delayed save acknowledgements for the actively edited field. Replacing its value
     // with an earlier acknowledgement moves the native textarea caret to the end.
     const editing = focusedField === 'content' && draftRef.current.content !== note.content;
-    const next = { title: focusedField === 'title' ? draftRef.current.title : note.title, content: editing ? draftRef.current.content : note.content, images:editing ? draftRef.current.images : note.images };
-    if (next.title === draftRef.current.title && next.content === draftRef.current.content && next.images === draftRef.current.images) return;
+    const next = { title: focusedField === 'title' ? draftRef.current.title : note.title, content: editing ? draftRef.current.content : note.content, images:editing ? draftRef.current.images : note.images, fontSize:note.fontSize };
+    if (next.title === draftRef.current.title && next.content === draftRef.current.content && next.images === draftRef.current.images && next.fontSize === draftRef.current.fontSize) return;
     draftRef.current = next;
     setDraft(next);
-  }, [note.title, note.content, note.images, focusedField]);
+  }, [note.title, note.content, note.images, note.fontSize, focusedField]);
 
   useEffect(() => {
     const blur = () => setFocusedField(null);
@@ -171,7 +173,7 @@ export function FloatingNote({ note, state, desktop = true }: { note: Note; stat
   </>}>
     <div className="note-title-row"><input aria-label="便签标题" placeholder="无标题便签" value={draft.title} maxLength={120} disabled={disabled} onFocus={() => setFocusedField('title')} onPointerDown={() => setFocusedField('title')} onChange={event => change({title:event.target.value})} onBlur={() => { setFocusedField(null); void flush(); }} />
       <NoteSelector notes={state.notes} value={note.id} disabled={disabled || confirmDelete} onSelect={id => void run({ type: 'note:selectDesktop', id })} /></div>
-    <NoteBody content={draft.content} images={draft.images} disabled={disabled} onChange={change} onImportingChange={setImporting} onError={setError} onFocus={()=>setFocusedField('content')} onBlur={()=>{setFocusedField(null);void flush();}} />
+    <NoteBody content={draft.content} images={draft.images} fontSize={draft.fontSize} disabled={disabled} onChange={change} onImportingChange={setImporting} onError={setError} onFocus={()=>setFocusedField('content')} onBlur={()=>{setFocusedField(null);void flush();}} />
     {confirmDelete && <div className="note-delete-confirm" role="alertdialog" aria-label="删除便签"><p>删除「{draft.title || '无标题便签'}」及其中的图片？</p><div><button className="button small" disabled={disabled} onClick={() => setConfirmDelete(false)}>取消</button><button className="button danger small" disabled={disabled} onClick={() => void run({ type: 'note:delete', id: note.id })}>确认删除便签</button></div></div>}
     {error && <div className="floating-error" role="alert">{error}</div>}
     <footer><NoteColorPicker note={note} disabled={disabled} onChange={changes => void run({ type: 'note:update', id: note.id, changes })} /><button className="save-status" disabled={disabled} onClick={() => void flush()}>{status}</button></footer>

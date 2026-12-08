@@ -143,7 +143,7 @@ export class DesktopController {
     if(packet.shift)modifiers.push('shift');
     if(packet.ctrl)modifiers.push('control');
     if(packet.alt)modifiers.push('alt');
-    if (packet.type === 'wheel') entry.win.webContents.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: 0, deltaY: packet.delta / 120 * 70, canScroll: true, hasPreciseScrollingDeltas: true });
+    if (packet.type === 'wheel') entry.win.webContents.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: 0, deltaY: packet.delta / 120 * 70, modifiers: entry.kind === 'note' ? modifiers : [], canScroll: true, hasPreciseScrollingDeltas: true });
     else if (packet.type === 'down' || packet.type === 'up') entry.win.webContents.sendInputEvent({ type: packet.type === 'down' ? 'mouseDown' : 'mouseUp', x, y, button: packet.button==='right'?'right':'left', clickCount: packet.clickCount, modifiers });
     else entry.win.webContents.sendInputEvent({ type: packet.type === 'leave' ? 'mouseLeave' : 'mouseMove', x, y, modifiers });
     if (packet.type === 'up' && packet.button!=='right') this.manipulations.get(entry.handle)?.finish(false);

@@ -7,7 +7,7 @@ import { maxNoteImageNameLength, validNoteImages } from '../../shared/note-image
 import { api, errorMessage } from '../api';
 import { copyPictureSelection, deletePicture, enterAtPicture, insertPictures, keepPictureLines, openRows, pastePictureSelection, pictureRows, removeRow, renamePicture, rowHistory, sameImages, saveRows, setRows } from './note-rows';
 
-export type BodyPatch = Partial<Pick<Note,'content'|'images'>>;
+export type BodyPatch = Partial<Pick<Note,'content'|'images'|'fontSize'>>;
 interface Callbacks {
   change(patch: BodyPatch): void; error(message: string): void; paste(files: File[]): void;
   focus(): void; blur(): void;
@@ -67,10 +67,16 @@ class Picture extends WidgetType {
       b.onclick=click; cap.append(b); return b;
     };
     const row=()=>view.state.field(pictureRows).find(r=>r.image.id===this.image.id);
-    const magnifier = command('查看大图','',()=>{
+    const openPreview = () => {
       const image = row()?.image;
       if (image) void api.viewNoteImage({name:image.name, dataUrl:image.dataUrl}).catch(e=>this.report(errorMessage(e)));
-    });
+    };
+    img.title = '双击查看大图';
+    img.ondblclick = event => {
+      if (event.button !== 0) return;
+      event.preventDefault(); event.stopPropagation(); openPreview();
+    };
+    const magnifier = command('查看大图','',openPreview);
     magnifier.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5M7.5 10.5h6m-3-3v6"/></svg>';
     command('复制图片','⧉',()=>{void api.copyNoteImage(this.image.dataUrl).catch(e=>this.report(errorMessage(e)));});
     command('移除图片','×',()=>{const r=row();if (r && !view.state.readOnly){view.dispatch(removeRow(view.state,r));view.focus();}});
@@ -114,7 +120,7 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
     mode.of(editability(disabled)), pictureRows.init(()=>initial.rows), keepPictureLines, history(), rowHistory, EditorView.lineWrapping,
     keymap.of([{key:'Backspace',run:v=>runRow(v,deletePicture(v.state,true))},{key:'Delete',run:v=>runRow(v,deletePicture(v.state,false))},
       {key:'Enter',run:v=>runRow(v,enterAtPicture(v.state))||insertNewline(v)},...historyKeymap,...standardKeymap]),
-    EditorView.contentAttributes.of({'aria-label':'便签内容','aria-multiline':'true',role:'textbox',spellcheck:'true'}),placeholder('便签内容'),
+    EditorView.contentAttributes.of({'aria-label':'便签内容','aria-description':'Ctrl + 滚轮调整字号，Ctrl + V 粘贴文字或图片。','aria-multiline':'true',role:'textbox',spellcheck:'true'}),placeholder('便签内容'),
     objects, selectPicture,
     EditorView.decorations.compute([pictureRows],s=>Decoration.set(s.field(pictureRows).map(r=>Decoration.line({class:'note-picture-line'}).range(r.pos)))),
     EditorView.decorations.compute([pictureRows,'selection'],s=>{
@@ -161,7 +167,7 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
   ]})});
   const rowEnd=()=>{
     if(!hasCaret)return view.state.doc.length;
-    // A file chooser or paste can arrive before Chromium delivers the last
+    // A paste can arrive before Chromium delivers the last
     // selectionchange. Prefer the visible caret while it still belongs to us.
     const dom=view.dom.ownerDocument.getSelection(); let cursor=view.state.selection.main;
     if(dom?.focusNode && view.contentDOM.contains(dom.focusNode)) {
@@ -173,8 +179,8 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
     return view.moveToLineBoundary(cursor,true,true).head;
   };
   return {
-    remember(){pendingPosition=rowEnd();},
-    prepare(){pendingPosition??=rowEnd();},
+    measure(){view.requestMeasure();},
+    prepare(){pendingPosition=rowEnd();},
     insert(added:NoteImage[]){if(added.length){refocus=true;view.dispatch(insertPictures(view.state,pendingPosition??rowEnd(),added));}},
     forget(){pendingPosition=null;},
     sync(text:string, pictures:NoteImage[], readOnly:boolean){

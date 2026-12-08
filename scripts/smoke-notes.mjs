@@ -2,7 +2,7 @@ import { chromium, expect } from '@playwright/test';
 import { preview } from 'vite';
 import { access, mkdir } from 'node:fs/promises';
 import sharp from 'sharp';
-import { replaceNoteBody } from './note-editing.mjs';
+import { pasteNoteImages, replaceNoteBody } from './note-editing.mjs';
 
 await mkdir('test-results', { recursive: true });
 const server = await preview({ preview: { host: '127.0.0.1', port: 4175, strictPort: true } });
@@ -34,15 +34,11 @@ try {
   const link=body.locator('.note-web-link'); await link.click(); expect(await page.evaluate(()=>window.__noteUrls)).toEqual([]);
   await link.click({modifiers:['Control']});expect(await page.evaluate(()=>window.__noteUrls)).toEqual(['https://example.org/a']);
   await body.getByText('这里插图',{exact:true}).click();
-  await panel().getByLabel('插入便签图片').setInputFiles({ name: '插入.png', mimeType: 'image/png', buffer: png });
+  await pasteNoteImages(body, png, '插入.png');
   await expect(panel().getByRole('img', { name: '插入.png' })).toBeVisible();
   await expect.poll(async()=>(await state()).notes.find(n=>n.title==='图片与颜色').images[0].after).toBe(text.indexOf('\n下一行'));
   expect(await body.evaluate(el=>{const img=el.querySelector('figure'),lines=[...el.querySelectorAll('.cm-line:not(.note-picture-line)')];return lines[1].getBoundingClientRect().bottom<=img.getBoundingClientRect().top+1 && img.getBoundingClientRect().bottom<=lines[2].getBoundingClientRect().top+1;})).toBe(true);
-  await panel().getByRole('textbox', { name: '便签内容' }).evaluate((element, base64) => {
-    const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0)), data = new DataTransfer();
-    data.items.add(new File([bytes], '粘贴.png', { type: 'image/png' }));
-    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, png.toString('base64'));
+  await pasteNoteImages(body, png, '粘贴.png');
   await expect(panel().getByRole('img', { name: '粘贴.png' })).toBeVisible();
   await expect.poll(async () => (await state()).notes.find(note => note.title === '图片与颜色')?.images?.length).toBe(2);
   const currentNote = async () => (await state()).notes.find(note => note.title === '图片与颜色');
@@ -57,12 +53,21 @@ try {
   await expect(caption('插入.png')).toHaveValue('插入.png');
   await caption('插入.png').fill('流程图'); await panel().getByRole('textbox', { name: '便签标题' }).click();
   await expect.poll(currentNote).toMatchObject({ content: text, images: renamed });
+  const rail = panel().locator('.cm-scroller');
+  await rail.evaluate(el=>{el.scrollTop=0;}); await rail.hover();
+  await page.keyboard.down('Control'); try { await page.mouse.wheel(0,-100); } finally { await page.keyboard.up('Control'); }
+  await expect(body).toHaveCSS('font-size','13px');
+  await expect.poll(currentNote).toMatchObject({fontSize:13, content:text, images:renamed});
+  await page.mouse.wheel(0,120); await expect.poll(()=>rail.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  await expect(body).toHaveCSS('font-size','13px');
   await panel().getByRole('combobox', { name: '选择便签' }).selectOption('welcome');
   await expect(body).toHaveText('切换前的编辑内容');
+  await expect(body).toHaveCSS('font-size','12px');
   await panel().getByRole('combobox', { name: '选择便签' }).selectOption({ label: '图片与颜色' });
   await page.reload();
   await expect(panel().getByRole('textbox', { name: '便签标题' })).toHaveValue('图片与颜色');
   await expect(panel().locator('.note-images img')).toHaveCount(2);
+  await expect(body).toHaveCSS('font-size','13px');
   await expect(caption('流程图')).toHaveValue('流程图');
   const [popup] = await Promise.all([page.waitForEvent('popup'), panel().getByRole('button', {name:'查看大图：流程图'}).click()]);
   const preview = popup.getByRole('img', {name:'流程图'});
@@ -107,12 +112,14 @@ try {
   await expect(panel().getByRole('textbox', { name: '便签标题' })).toHaveValue('新建便签');
   // Scrolling a long note can unmount the focused caption before the user presses Enter.
   await replaceNoteBody(body, '长便签\n'.repeat(300)); await body.press('Control+Home');
-  await panel().getByLabel('插入便签图片').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: png });
+  await pasteNoteImages(body, png, 'image.png');
+  await expect.poll(async()=>(await state()).notes[0].images?.[0]?.after).toBe('长便签'.length);
   await expect(caption('image.png')).toBeEnabled(); await body.press('Control+End');
   const scroller = panel().locator('.cm-scroller');
+  await expect.poll(()=>scroller.evaluate(el=>el.scrollTop > (el.scrollHeight-el.clientHeight)*0.9)).toBe(true);
   await scroller.evaluate(el => { el.scrollTop = 0; }); await caption('image.png').fill('首图');
   await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; });
   await expect.poll(async () => (await state()).notes[0].images[0].name).toBe('首图');
   expect(errors).toEqual([]);
-  console.log('Note UI passed: all titles, create/delete/empty state, color contrast and solid background, file/paste images, caption rename/cancel/undo, reload, text preservation and save-failure navigation guard.');
+  console.log('Note UI passed: note selection, colors, image paste/view/rename, Ctrl+wheel font size, normal scrolling, reload and save-failure recovery.');
 } finally { await browser?.close(); await new Promise(resolve => server.httpServer.close(resolve)); }

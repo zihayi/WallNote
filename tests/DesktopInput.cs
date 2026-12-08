@@ -13,6 +13,8 @@ internal static class DesktopInput
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
@@ -66,7 +68,14 @@ internal static class DesktopInput
             GetWindowThreadProcessId(WindowFromPoint(current), out hitOwner);
             if (hitOwner != owner && !CanRoute(desktopHandle, owner, current.X, current.Y)) throw new InvalidOperationException("Test widget lost visibility; input cancelled.");
             Console.WriteLine("hit=" + Describe(WindowFromPoint(new Point { X = x, Y = y })));
-            if (args[0] == "wheel") { mouse_event(0x0800, 0, 0, unchecked((uint)int.Parse(args[3])), UIntPtr.Zero); Thread.Sleep(400); return; }
+            if (args[0] == "wheel" || args[0] == "ctrl-wheel") {
+                bool hold = args[0] == "ctrl-wheel" && (GetAsyncKeyState(0x11) & 0x8000) == 0;
+                try {
+                    if (hold) { keybd_event(0x11, 0, 0, UIntPtr.Zero); Thread.Sleep(50); }
+                    mouse_event(0x0800, 0, 0, unchecked((uint)int.Parse(args[3])), UIntPtr.Zero); Thread.Sleep(400);
+                } finally { if (hold) keybd_event(0x11, 0, 2, UIntPtr.Zero); }
+                return;
+            }
             var pressedAt=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();mouse_event(down, 0, 0, 0, UIntPtr.Zero); pressed = true;
             Thread.Sleep(args[0] == "drag" ? 450 : 120); // Allow the native drag helper to acquire its initial point.
             if (args[0] == "drag") {

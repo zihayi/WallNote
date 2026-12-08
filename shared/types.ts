@@ -12,6 +12,7 @@ export interface Note {
   content: string;
   color: NoteColor;
   backgroundColor?: string | null;
+  fontSize?: number;
   images?: NoteImage[];
   pinned: boolean;
   updatedAt: string;
@@ -112,7 +113,7 @@ export type Action =
   | DrawerFolderAction
   | import('./slideshow').PlaylistAction
   | { type: 'note:add'; note: Note }
-  | { type: 'note:update'; id: string; changes: Partial<Pick<Note, 'title' | 'content' | 'color' | 'backgroundColor' | 'images' | 'pinned' | 'position'>> }
+  | { type: 'note:update'; id: string; changes: Partial<Pick<Note, 'title' | 'content' | 'color' | 'backgroundColor' | 'fontSize' | 'images' | 'pinned' | 'position'>> }
   | { type: 'note:delete'; id: string }
   | { type: 'note:selectDesktop'; id: string }
   | { type: 'task:add'; task: Task }

@@ -44,8 +44,12 @@ async function mouse(page, locator, mode = 'click', extra = []) {
   throw new Error(`Test element covered; no input sent: ${locator}`);
 }
 function widget(kind) { return app.windows().find(page => new URL(page.url()).searchParams.get('widget') === kind); }
+async function fontStep(note, delta, expected) {
+  const body = note.getByRole('textbox',{name:'便签内容',exact:true});
+  await mouse(note, body, 'ctrl-wheel', [delta]); await expect(body).toHaveCSS('font-size',`${expected}px`);
+}
 
-try {
+async function exerciseDesktop() {
   app = await electron.launch({ ...(packaged ? { executablePath: path.resolve('release/win-unpacked/WallNote.exe'), args: [] } : { args: ['.'] }), env, timeout: 60000 });
   await app.firstWindow();
   const managerMatch = page => /^(file|http):/.test(page.url()) && !new URL(page.url()).search;
@@ -74,6 +78,14 @@ try {
 
   await native('show-desktop'); shownDesktop = true;
   await new Promise(resolve => setTimeout(resolve, 700));
+  if (process.argv.includes('--note-wheel')) {
+    await fontStep(note,120,13);
+    await note.getByRole('button',{name:'置顶便签',exact:true}).click();
+    await expect.poll(()=>windowInfo(note)).toMatchObject({child:false,topmost:true});
+    await fontStep(note,-120,12);
+    await expect.poll(()=>manager.evaluate(()=>window.wallnote.getState().then(s=>s.notes.find(n=>n.id==='native-note').fontSize))).toBe(12);
+    console.log('Physical Ctrl+wheel passed on both desktop and pinned notes.'); return;
+  }
   // CDP's fill/press bypass the foreground input queue. Use OS keystrokes on
   // successive desktop cards before the first pin, and check the saved data.
   const taskInput = tasks.getByRole('textbox', { name: '新待办事项' });
@@ -177,7 +189,8 @@ try {
   expect(saved.notes.find(item => item.id === 'native-note').content).toContain('98765');
   expect(saved.events).toHaveLength(1);
   console.log(`Native desktop input passed: rounded card ownership, both buttons, background date clicks/scrolling, pin/unpin, text input, drag/resize limits and note switching. Profile: ${profile}`);
-} catch (error) {
+}
+try { await exerciseDesktop(); } catch (error) {
   if (app) console.error(await app.windows().find(page => !new URL(page.url()).search)?.evaluate(() => window.wallnote.getDesktopStatus()).catch(() => null));
   throw error;
 } finally {

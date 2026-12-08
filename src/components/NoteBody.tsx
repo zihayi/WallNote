@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef } from 'react';
-import { ImagePlus } from 'lucide-react';
 import type { NoteImage } from '../../shared/types';
 import { maxNoteImageNameLength } from '../../shared/note-images';
+import { noteFontSize } from '../../shared/state';
 import { errorMessage } from '../api';
 import { noteWritingView, type BodyPatch } from './note-writing-view';
 
 async function loadImage(file: File): Promise<NoteImage> {
-  if (!/^image\/(png|jpeg|webp|gif|bmp)$/.test(file.type)) throw new Error('请选择 PNG、JPEG、WebP、GIF 或 BMP 图片。');
-  const image = await createImageBitmap(file).catch(() => { throw new Error('这张图片无法读取，请重新选择。'); });
+  if (!/^image\/(png|jpeg|webp|gif|bmp)$/.test(file.type)) throw new Error('请粘贴 PNG、JPEG、WebP、GIF 或 BMP 图片。');
+  const image = await createImageBitmap(file).catch(() => { throw new Error('这张图片无法读取，请重新复制后粘贴。'); });
   try {
     const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
     const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(image.width * scale)); canvas.height = Math.max(1, Math.round(image.height * scale));
@@ -21,12 +21,13 @@ async function loadImage(file: File): Promise<NoteImage> {
 }
 
 interface Props {
-  content: string; images?: NoteImage[]; disabled?: boolean; onChange(patch: BodyPatch): void;
+  content: string; images?: NoteImage[]; fontSize?: number; disabled?: boolean; onChange(patch: BodyPatch): void;
   onImportingChange(busy: boolean): void; onError(message: string): void; onFocus?():void; onBlur?():void;
 }
 export function NoteBody(props: Props) {
   const host=useRef<HTMLDivElement>(null), editor=useRef<ReturnType<typeof noteWritingView>|null>(null);
   const importing=useRef(false), latest=useRef(props); latest.current=props;
+  const size = props.fontSize ?? noteFontSize.initial, currentSize = useRef(size);
   const add=async (files:File[])=>{
     const doc=editor.current;
     if (!doc || latest.current.disabled || importing.current || !files.length) return;
@@ -41,14 +42,30 @@ export function NoteBody(props: Props) {
   useLayoutEffect(()=>{
     const p=latest.current, view=noteWritingView(host.current!,p.content,p.images??[],!!p.disabled,{
       change:patch=>latest.current.onChange(patch),error:message=>latest.current.onError(message),
-      paste:files=>{editor.current?.remember();void add(files);},focus:()=>latest.current.onFocus?.(),blur:()=>latest.current.onBlur?.(),
+      paste:files=>{void add(files);},focus:()=>latest.current.onFocus?.(),blur:()=>latest.current.onBlur?.(),
     });
     editor.current=view;return ()=>{editor.current=null;view.destroy();};
   },[]);
   useLayoutEffect(()=>{editor.current?.sync(props.content,props.images??[],!!props.disabled);},[props.content,props.images,props.disabled]);
-  return <div className="note-body"><div ref={host} className="note-writing"/>
-    <label className={`note-image-insert${props.disabled?' disabled':''}`}><ImagePlus size={15} aria-hidden="true"/>
-      <input type="file" aria-label="插入便签图片" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" multiple disabled={props.disabled}
-        onClick={()=>editor.current?.remember()} onChange={event=>{const files=Array.from(event.target.files??[]);event.target.value='';void add(files);}}/>
-    </label></div>;
+  useLayoutEffect(()=>{currentSize.current = size; editor.current?.measure();},[size]);
+  useLayoutEffect(()=>{
+    const element = host.current!;
+    let lastStep = -Infinity, lastDirection = 0;
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey || !event.deltaY) return;
+      event.preventDefault(); event.stopPropagation();
+      if (latest.current.disabled) return;
+      const direction = event.deltaY < 0 ? 1 : -1;
+      // A precision touchpad can emit many tiny deltas for a single wheel step.
+      if (event.deltaMode === 0 && Math.abs(event.deltaY) < 20 && direction === lastDirection && event.timeStamp - lastStep < 70) return;
+      const next = Math.max(noteFontSize.min, Math.min(noteFontSize.max, currentSize.current + direction));
+      if (next === currentSize.current) return;
+      lastStep = event.timeStamp; lastDirection = direction; currentSize.current = next;
+      latest.current.onChange({fontSize: next});
+    };
+    // React delegates wheel passively; this listener can cancel browser zoom even over a picture widget.
+    element.addEventListener('wheel', wheel, {passive: false, capture: true});
+    return () => element.removeEventListener('wheel', wheel, true);
+  },[]);
+  return <div className="note-body"><div ref={host} className="note-writing" style={{fontSize:size}}/></div>;
 }

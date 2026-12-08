@@ -8,9 +8,9 @@ const image = { id: 'test-image', name: '截图.png', dataUrl: 'data:image/png;b
 describe('note selection, appearance and images', () => {
   it('opens a hidden note by title/id without dropping its text or images', () => {
     const state = createInitialState();
-    const edited = reduceState(state, { type: 'note:update', id: 'welcome', changes: { backgroundColor: '#123456', images: [image] } });
+    const edited = reduceState(state, { type: 'note:update', id: 'welcome', changes: { backgroundColor: '#123456', images: [image], fontSize: 18 } });
     const selected = reduceState(edited, { type: 'note:selectDesktop', id: 'welcome' });
-    expect(activeDesktopNote(selected)).toMatchObject({ id: 'welcome', pinned: true, content: state.notes[0].content, backgroundColor: '#123456', images: [image] });
+    expect(activeDesktopNote(selected)).toMatchObject({ id: 'welcome', pinned: true, content: state.notes[0].content, backgroundColor: '#123456', images: [image], fontSize: 18 });
     expect(isValidState(selected)).toBe(true);
     expect(isValidState(JSON.parse(JSON.stringify(selected)))).toBe(true);
     expect(isValidState(reduceState(selected, { type: 'note:update', id: 'welcome', changes: { color: 'sky', backgroundColor: null } }))).toBe(true);
@@ -29,6 +29,7 @@ describe('note selection, appearance and images', () => {
   it('rejects invalid colors, non-image data, invalid positions and duplicate IDs without image quotas', () => {
     const state = createInitialState();
     expect(isValidState(reduceState(state, { type: 'note:update', id: 'welcome', changes: { backgroundColor: 'url(https://example.com)' } }))).toBe(false);
+    for (const fontSize of [0, 100, 12.5]) expect(isValidState(reduceState(state,{type:'note:update',id:'welcome',changes:{fontSize}}))).toBe(false);
     for (const dataUrl of ['https://example.com/a.png', 'data:image/svg+xml;base64,YQ==', 'data:text/html;base64,YQ==', 'data:image/png;base64,??']) expect(validNoteImages([{ ...image, dataUrl }])).toBe(false);
     expect(validNoteImages([image, image])).toBe(false);
     expect(validNoteImages([{...image,after:-1}])).toBe(false);
