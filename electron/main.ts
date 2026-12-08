@@ -65,11 +65,14 @@ let suspended = false;
 let flushed = false;
 let queue: Promise<unknown> = Promise.resolve();
 const wallpaperCache = new WallpaperCache(path.join(store.directory, 'render-cache'), wallpaperPath);
-const desktop = new DesktopController(() => store.state, loadWindow, action => serial(async () => {
-  if (quitting && action.type !== 'layout:place') return;
-  await store.save(reduceState(store.state, action));
-  if (!quitting) { await desktop.sync(); broadcast(); }
-}), status => {
+function persistDesktopAction(action: Action): Promise<void> {
+  return serial(async () => {
+    if (quitting && action.type !== 'layout:place') return;
+    await store.save(reduceState(store.state, action));
+    if (!quitting) { await desktop.sync(); broadcast(); }
+  });
+}
+const desktop = new DesktopController(() => store.state, loadWindow, persistDesktopAction, status => {
   if(mainWindow && !mainWindow.isDestroyed())mainWindow.webContents.send('desktop:changed',status);
   syncSlideshow();
   updateTray();
@@ -207,17 +210,28 @@ async function switchModuleDisplay(displayId:unknown) {
     if(!layoutDisplays().some(d=>d.id===displayId))throw new Error('屏幕已断开，组件暂时显示在主屏。');
   });
 }
+function applyTrayModuleAction(action: Action): void {
+  void persistDesktopAction(action).catch(error => {
+    // Electron toggles the checkbox before calling click. Restore it if saving fails.
+    trayKey = '';
+    updateTray();
+    reportBackgroundError(error);
+  });
+}
 function updateTray() {
   if (!tray || tray.isDestroyed()) return;
   const status = desktop.getStatus();
-  const settings=store.state.settings,assigned=assignedModules(settings);
+  const settings = store.state.settings;
+  const moduleStates = assignedModules(settings).map(id => ({
+    id, visible: settings[modules[id].flag] !== false, topmost: settings.topmostWidgets?.includes(id) ?? false,
+  }));
   if(settings!==trayScreenSettings){trayScreenSettings=settings;trayGroup=groupDisplayId(settings,trayDisplays);}
-  const key=JSON.stringify([status.enabled,status.active,settings.hideIconsWithDrawer,trayGroup,assigned.map(id=>[id,settings[modules[id].flag]!==false])]);
+  const key = JSON.stringify([status.enabled, status.active, trayGroup, moduleStates]);
   if(key===trayKey)return;
   trayKey=key;
   tray.setToolTip(status.active ? 'WallNote · 桌面壁纸正在运行' : 'WallNote · 桌面管理');
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '打开 WallNote 管理面板', click: showManager },
+    { label: '管理面板', click: showManager },
     ...(trayDisplays.length>1?[{label:'切换组件屏幕',submenu:[
       ...(trayGroup===null?[{type:'radio' as const,label:'分布在多个屏幕',checked:true,enabled:false}]:[]),
       ...trayDisplays.map((d,i)=>({type:'radio' as const,label:displayName(d,i).replace(/&/g,'&&'),checked:trayGroup===d.id,click:()=>{
@@ -229,12 +243,14 @@ function updateTray() {
       await store.save(reduceState({ ...store.state, settings: { ...store.state.settings, desktopEnabled: true, showDesktopNotes: true } }, { type: 'note:add', note }));
       await desktop.sync(); broadcast();
     }).catch(reportBackgroundError); } },
-    ...assigned.map(id => {
-      const { flag, name } = modules[id];
-      return { label: `显示${name}`, type: 'checkbox' as const, checked: store.state.settings[flag] !== false, click: (item: Electron.MenuItem) => { void serial(async () => { await store.save(reduceState(store.state, { type: 'settings:update', changes: { [flag]: item.checked } })); await desktop.sync(); broadcast(); }).catch(reportBackgroundError); } };
-    }),
-    { label: '社区日报与模块布局', click: () => { void controlDesktop('showCommunity').catch(reportBackgroundError); } },
-    ...(store.state.settings.hideIconsWithDrawer ? [{label:'取消文件抽屉隐藏桌面图标',click:()=>{void serial(async()=>{await store.save(reduceState(store.state,{type:'settings:update',changes:{hideIconsWithDrawer:false}}));drawer.surface(desktop.drawerHandle(),false);broadcast();}).catch(reportBackgroundError);}}] : []),
+    { label: '显示', enabled: moduleStates.length > 0, submenu: moduleStates.map(({ id, visible }) => ({
+      label: modules[id].name, type: 'checkbox' as const, checked: visible,
+      click: ({ checked }: Electron.MenuItem) => applyTrayModuleAction({ type: 'settings:update', changes: { [modules[id].flag]: checked } }),
+    })) },
+    { label: '置顶', enabled: moduleStates.length > 0, submenu: moduleStates.map(({ id, topmost }) => ({
+      label: modules[id].name, type: 'checkbox' as const, checked: topmost,
+      click: ({ checked }: Electron.MenuItem) => applyTrayModuleAction({ type: 'widget:topmost', key: id, enabled: checked }),
+    })) },
     { type: 'separator' },
     { label: status.enabled ? '暂停桌面壁纸' : '启用桌面壁纸', click: () => { void controlDesktop(status.enabled ? 'disable' : 'enable').catch(reportBackgroundError); } },
     { label: '退出 WallNote', click: () => app.quit() },
