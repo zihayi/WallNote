@@ -4,7 +4,7 @@ import { pictureRows } from './note-rows';
 import { dateKey } from '../../shared/calendar';
 import { syntaxFor, visibleRange, type InlineFormat } from './note-syntax';
 
-export type NoteFormat = InlineFormat | 'heading' | 'heading2' | 'heading3' | 'paragraph' | 'bullet' | 'number' | 'checklist' | 'date';
+export type NoteFormat = InlineFormat | 'bullet' | 'number' | 'checklist' | 'date';
 export const listPrefix = /^(\s*)(?:([-*+] \[[ xX]\] )|([-*+] )|(\d+\. ))/;
 const blockPrefix = /^(\s*)(?:[-*+] \[[ xX]\] |[-*+] |\d+\. |#{1,6} )/;
 
@@ -30,8 +30,7 @@ export function noteFormatStatus(state: EditorState) {
   const syntax=syntaxFor(state), {from,to}=visibleRange(state.selection.main.from,state.selection.main.to,syntax);
   const pending=state.field(typingFormats,false)??[];
   const active=(kind:InlineFormat)=>pending.includes(kind)||syntax.inline.some(span=>span.kind===kind&&span.open.to<=from&&span.close.from>=to);
-  const heading=syntax.headings.find(item=>item.from<=state.selection.main.head&&item.to>=state.selection.main.head);
-  return {heading:heading?Math.min(3,heading.level):0,bold:active('bold'),italic:active('italic'),strike:active('strike')};
+  return {bold:active('bold'),italic:active('italic'),strike:active('strike')};
 }
 
 // Removing the last visible character must not expose orphaned ** / * / ~~.
@@ -97,10 +96,9 @@ export function formatNote(state: EditorState, format: NoteFormat): TransactionS
   const first = state.doc.lineAt(from).number;
   const last = state.doc.lineAt(to > from && state.doc.lineAt(to).from === to ? to - 1 : to).number;
   const lines = Array.from({ length: last - first + 1 }, (_, i) => state.doc.line(first + i)).filter(line => !images.some(row => row.pos >= line.from && row.pos <= line.to));
-  const headingLevel=format==='heading'?1:format==='heading2'?2:format==='heading3'?3:0;
-  const prefix = format === 'checklist' ? '- [ ] ' : format === 'bullet' ? '- ' : headingLevel ? '#'.repeat(headingLevel)+' ' : format==='paragraph'?'':'1. ';
+  const prefix = format === 'checklist' ? '- [ ] ' : format === 'bullet' ? '- ' : '1. ';
   const same = (text: string) => format === 'number' ? /^\s*\d+\. /.test(text) : format === 'checklist' ? /^\s*[-*+] \[[ xX]\] /.test(text) : /^\s*[-*+] (?!\[[ xX]\] )/.test(text);
-  const remove = !headingLevel && format!=='paragraph' && lines.length > 0 && lines.every(line => same(line.text));
+  const remove = lines.length > 0 && lines.every(line => same(line.text));
   const edits = lines.map((line, i) => {
     const match = blockPrefix.exec(line.text), indent = /^\s*/.exec(line.text)![0];
     return { from: line.from + indent.length, to: line.from + (match?.[0].length ?? indent.length), insert: remove ? '' : format === 'number' ? `${i + 1}. ` : prefix };

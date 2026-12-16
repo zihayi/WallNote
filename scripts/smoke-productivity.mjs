@@ -72,18 +72,16 @@ try {
   await expect(body.locator('.note-italic')).toHaveText('重点文字');
   await page.getByRole('button',{name:'斜体（Ctrl + I）',exact:true}).click();await expect(body.locator('.note-italic')).toHaveCount(0);
   const textSize=await body.locator('.cm-line').evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
-  for(const [level,ratio] of [['1',1.65],['2',1.4],['3',1.2],['0',1]]){
-    await page.getByRole('combobox',{name:'段落样式'}).selectOption(level);
-    await expect(body).toHaveText('重点文字');
-    expect(await body.locator('.cm-line').evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo(textSize*ratio,1);
-  }
+  await replaceNoteBody(body,'# 旧版内容一\n### 旧版内容二\n正文');
+  await expect(body.locator('.cm-line')).toHaveText(['旧版内容一','旧版内容二','正文']);
+  expect(await body.locator('.cm-line').evaluateAll(lines=>lines.map(el=>parseFloat(getComputedStyle(el).fontSize)))).toEqual([textSize,textSize,textSize]);
+  await replaceNoteBody(body,'重点文字');
   await page.getByRole('button',{name:'待办清单（Ctrl + Shift + 9）',exact:true}).click();
   await expect(body.getByRole('checkbox',{name:'便签待办：重点文字'})).toBeVisible();
   await body.press('Control+a');await body.press('Backspace');
   await page.getByRole('button',{name:'粗体（Ctrl + B）',exact:true}).click();await page.getByRole('button',{name:'斜体（Ctrl + I）',exact:true}).click();
   await body.pressSequentially('typed');
   await expect(body).toHaveText('typed');await expect(body.locator('.note-bold')).toHaveText('typed');await expect(body.locator('.note-italic')).toHaveText('typed');
-  await page.getByRole('combobox',{name:'段落样式'}).selectOption('1');
   await page.screenshot({path:`test-results/productivity-formatting${native?'-native':''}.png`});
   await body.press('Control+a');await body.press('Backspace');
   await page.getByRole('button',{name:'粗体（Ctrl + B）',exact:true}).click();

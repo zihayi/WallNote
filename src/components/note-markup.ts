@@ -40,7 +40,6 @@ function decorate(state: EditorState) {
     marks.push(decoration);atomic.push(decoration);
   }
   for(const span of syntax.inline) if(span.open.to<span.close.from)marks.push(Decoration.mark({class:`note-${span.kind}`}).range(span.open.to,span.close.from));
-  for(const heading of syntax.headings)marks.push(Decoration.line({class:`note-heading note-heading-${Math.min(3,heading.level)}`}).range(state.doc.lineAt(heading.from).from));
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n), checklist = checklistLine.exec(line.text);
     if (checklist && !syntax.code.some(span=>span.from<=line.from&&span.to>=line.to)) {

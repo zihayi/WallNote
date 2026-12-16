@@ -22,14 +22,11 @@ describe('portable note editing', () => {
     expect(state.doc.toString()).toBe('重点文字');
     expect(plainNoteText('代码 `**原样**`，正文 **重点**')).toBe('代码 `**原样**`，正文 重点');
   });
-  it('sets heading levels and returns to body text without leaving opening/closing hash markers', () => {
-    let state=select(EditorState.create({doc:'## 大标题 ##'}));
-    for(const [command,level] of [['heading',1],['heading2',2],['heading3',3],['paragraph',0]] as const){
-      state=apply(state,formatNote(state,command));
-      expect(plainNoteText(state.doc.toString())).toBe('大标题');
-      expect(noteFormatStatus(state).heading).toBe(level);
-    }
-    expect(state.doc.toString()).toBe('大标题');
+  it('keeps legacy heading text readable and converts it to a checklist without leftover markers', () => {
+    let state=select(EditorState.create({doc:'## 旧版内容 ##'}));
+    expect(plainNoteText(state.doc.toString())).toBe('旧版内容');
+    state=apply(state,formatNote(state,'checklist'));
+    expect(state.doc.toString()).toBe('- [ ] 旧版内容');
   });
   it('can enable formatting on an empty line without inserting raw markers or placeholder text', () => {
     let state=EditorState.create({extensions:[typingFormats,noteSyntax,cleanEmptyNoteFormats]});

@@ -41,7 +41,7 @@ interface Props {
 }
 export function NoteBody(props: Props) {
   const host=useRef<HTMLDivElement>(null), editor=useRef<ReturnType<typeof noteWritingView>|null>(null);
-  const [formatState,setFormatState]=useState({heading:0,bold:false,italic:false,strike:false});
+  const [formatState,setFormatState]=useState({bold:false,italic:false,strike:false});
   const importing=useRef(false), latest=useRef(props); latest.current=props;
   const size = props.fontSize ?? noteFontSize.initial, currentSize = useRef(size);
   const add=async (files:File[])=>{
@@ -86,7 +86,7 @@ export function NoteBody(props: Props) {
   },[]);
   const progress = checklistProgress(props.content);
   return <div className="note-body">
-    <div className="note-toolbar" role="group" aria-label="便签编辑工具"><select aria-label="段落样式" title="标题大小" disabled={props.disabled} value={formatState.heading} onChange={event=>editor.current?.command((['paragraph','heading','heading2','heading3'] as const)[Number(event.target.value)])}><option value="0">正文</option><option value="1">大标题</option><option value="2">中标题</option><option value="3">小标题</option></select>{tools.map(({command,label,icon:Icon})=><button key={command} type="button" className="icon-button" disabled={props.disabled} title={label} aria-label={label} aria-pressed={command==='bold'||command==='italic'||command==='strike'?formatState[command]:undefined} onMouseDown={event=>event.preventDefault()} onClick={()=>editor.current?.command(command)}><Icon size={14}/></button>)}</div>
+    <div className="note-toolbar" role="group" aria-label="便签编辑工具">{tools.map(({command,label,icon:Icon})=><button key={command} type="button" className="icon-button" disabled={props.disabled} title={label} aria-label={label} aria-pressed={command==='bold'||command==='italic'||command==='strike'?formatState[command]:undefined} onMouseDown={event=>event.preventDefault()} onClick={()=>editor.current?.command(command)}><Icon size={14}/></button>)}</div>
     {progress.total > 0 && <div className="note-check-progress" aria-label={`便签待办已完成 ${progress.completed} / ${progress.total}`}><span>待办 {progress.completed} / {progress.total}</span><progress max={progress.total} value={progress.completed}/></div>}
     <div ref={host} className="note-writing" style={{fontSize:size}}/>
   </div>;

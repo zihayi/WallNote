@@ -10,7 +10,6 @@ export interface InlineSpan extends TextRange {
 }
 export interface NoteSyntax {
   inline: InlineSpan[];
-  headings: (TextRange & { level: number; prefixEnd: number })[];
   hidden: TextRange[];
   code: TextRange[];
 }
@@ -18,7 +17,7 @@ const markdown = parser.configure([Strikethrough]);
 const kinds: Record<string, InlineFormat> = { StrongEmphasis: 'bold', Emphasis: 'italic', Strikethrough: 'strike' };
 
 export function parseNoteSyntax(text: string): NoteSyntax {
-  const result: NoteSyntax = { inline: [], headings: [], hidden: [], code: [] };
+  const result: NoteSyntax = { inline: [], hidden: [], code: [] };
   markdown.parse(text).iterate({ enter({node, name, from, to}) {
     if (['FencedCode', 'CodeBlock', 'InlineCode'].includes(name)) { result.code.push({from,to}); return false; }
     const kind = kinds[name];
@@ -29,10 +28,10 @@ export function parseNoteSyntax(text: string): NoteSyntax {
       result.inline.push(span); result.hidden.push(span.open,span.close);
     }
     if (/^ATXHeading[1-6]$/.test(name)) {
+      // Keep old heading markers hidden while displaying their text at the normal body size.
       const prefix = node.firstChild!;
       let prefixEnd = prefix.to;
       while (prefixEnd < to && /[\t ]/.test(text[prefixEnd])) prefixEnd++;
-      result.headings.push({from,to,level:Number(name.slice(-1)),prefixEnd});
       result.hidden.push({from:prefix.from,to:prefixEnd});
       const tail = node.lastChild;
       if (tail?.name === 'HeaderMark' && tail.from > prefix.from) {
