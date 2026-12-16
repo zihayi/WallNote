@@ -42,7 +42,7 @@ export function createInitialState(): AppState {
     appliedWallpaperId: null,
     settings: { alwaysOnTop: false, launchAtLogin: false, desktopEnabled: true, showDesktopTasks: true, showDesktopCalendar: true, showDesktopSchedule: true, showDesktopNotes: true, glassEnabled: true, topmostWidgets: [], layoutVersion: 4 },
     notes: [
-      { id: 'welcome', title: '使用说明', content: '# 开始使用\n点击显示按钮，将便签加入桌面。\n拖标题移动卡片，拖边角缩放，图钉用于置顶。\n\n- [ ] 试试工具栏里的待办清单\n- [ ] 从模板新建每日计划\n\n桌面编辑会自动保存，标题下拉框可切换便签。\nCtrl + V 粘贴图片，Ctrl + 滚轮调整字号。', color: 'butter', pinned: false, updatedAt: now },
+      { id: 'welcome', title: '使用说明', content: '# 开始使用\n点击显示按钮，将便签加入桌面。\n拖标题移动卡片，拖边角缩放，图钉用于置顶。\n\n- [ ] 试试工具栏里的待办清单\n- [ ] 给便签添加标签\n\n桌面编辑会自动保存，标题下拉框可切换便签。\nCtrl + V 粘贴图片，Ctrl + 滚轮调整字号。', color: 'butter', pinned: false, updatedAt: now },
       { id: 'inspiration', title: '项目记录', content: '项目：\n负责人：\n截止日期：\n\n备注：', color: 'lavender', pinned: false, updatedAt: now },
       { id: 'little-things', title: '备忘', content: '在这里记录需要保留的信息。', color: 'mint', pinned: false, updatedAt: now },
     ],

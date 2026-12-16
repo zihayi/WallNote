@@ -3,13 +3,56 @@ import { EditorState, type TransactionSpec } from '@codemirror/state';
 import { history, redo, undo } from '@codemirror/commands';
 import { checklistProgress, parseNoteTags } from '../shared/notes';
 import { activeDesktopNote, createInitialState, isValidState, reduceState } from '../shared/state';
-import { continueNoteList, formatNote, removeNoteListPrefix } from '../src/components/note-format';
+import { cleanEmptyNoteFormats, continueNoteList, formatNote, noteFormatStatus, removeNoteFormatBoundary, removeNoteListPrefix, typingFormatEdit, typingFormats } from '../src/components/note-format';
+import { noteSyntax, parseNoteSyntax, plainNoteText } from '../src/components/note-syntax';
 import { keepPictureLines, openRows, pictureRows, rowHistory, saveRows } from '../src/components/note-rows';
 
 const apply = (state: EditorState, change: TransactionSpec | null) => { expect(change).not.toBeNull(); return state.update(change!).state; };
 const select = (state: EditorState, from = 0, to = state.doc.length) => state.update({selection:{anchor:from,head:to}}).state;
 
 describe('portable note editing', () => {
+  it('renders nested bold/italic/strike without syntax, and toggles each style independently', () => {
+    let state=select(EditorState.create({doc:'重点文字',extensions:[noteSyntax,typingFormats]}));
+    state=apply(state,formatNote(state,'bold'));state=apply(state,formatNote(state,'italic'));state=apply(state,formatNote(state,'strike'));
+    expect(plainNoteText(state.doc.toString())).toBe('重点文字');
+    expect(noteFormatStatus(state)).toMatchObject({bold:true,italic:true,strike:true});
+    state=apply(state,formatNote(state,'bold'));
+    expect(noteFormatStatus(state)).toMatchObject({bold:false,italic:true,strike:true});
+    state=apply(state,formatNote(state,'italic'));state=apply(state,formatNote(state,'strike'));
+    expect(state.doc.toString()).toBe('重点文字');
+    expect(plainNoteText('代码 `**原样**`，正文 **重点**')).toBe('代码 `**原样**`，正文 重点');
+  });
+  it('sets heading levels and returns to body text without leaving opening/closing hash markers', () => {
+    let state=select(EditorState.create({doc:'## 大标题 ##'}));
+    for(const [command,level] of [['heading',1],['heading2',2],['heading3',3],['paragraph',0]] as const){
+      state=apply(state,formatNote(state,command));
+      expect(plainNoteText(state.doc.toString())).toBe('大标题');
+      expect(noteFormatStatus(state).heading).toBe(level);
+    }
+    expect(state.doc.toString()).toBe('大标题');
+  });
+  it('can enable formatting on an empty line without inserting raw markers or placeholder text', () => {
+    let state=EditorState.create({extensions:[typingFormats,noteSyntax,cleanEmptyNoteFormats]});
+    state=apply(state,formatNote(state,'bold'));state=apply(state,formatNote(state,'italic'));
+    expect(state.doc.toString()).toBe('');expect(noteFormatStatus(state)).toMatchObject({bold:true,italic:true});
+    state=apply(state,typingFormatEdit(state,0,0,'字'));
+    expect(plainNoteText(state.doc.toString())).toBe('字');expect(parseNoteSyntax(state.doc.toString()).inline).toHaveLength(2);
+    const head=state.selection.main.head;
+    state=state.update({changes:{from:head-1,to:head},userEvent:'delete.backward'}).state;
+    expect(state.doc.toString()).toBe('');
+  });
+  it('removes a paired format at its boundary and preserves leading/trailing selection whitespace', () => {
+    let state=EditorState.create({doc:'**文字**',selection:{anchor:2},extensions:[noteSyntax]});
+    state=apply(state,removeNoteFormatBoundary(state,true));expect(state.doc.toString()).toBe('文字');
+    state=select(EditorState.create({doc:'  文字  '}));state=apply(state,formatNote(state,'bold'));
+    expect(state.doc.toString()).toBe('  **文字**  ');expect(plainNoteText(state.doc.toString())).toBe('  文字  ');
+  });
+  it('can remove bold from only the selected part while keeping the surrounding text bold', () => {
+    let state=select(EditorState.create({doc:'**abcde**',extensions:[noteSyntax]}),3,5);
+    state=apply(state,formatNote(state,'bold'));
+    expect(state.doc.toString()).toBe('**a**bc**de**');expect(plainNoteText(state.doc.toString())).toBe('abcde');
+    expect(noteFormatStatus(state).bold).toBe(false);
+  });
   it('formats, toggles and undoes multiple checklist lines without changing text', () => {
     let state = select(EditorState.create({doc:'买菜\n寄快递',extensions:[history()]}));
     state = apply(state,formatNote(state,'checklist'));

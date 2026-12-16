@@ -6,13 +6,15 @@ import { noteLinks } from '../../shared/note-links';
 import { maxNoteImageNameLength, validNoteImages } from '../../shared/note-images';
 import { api, errorMessage } from '../api';
 import { copyPictureSelection, deletePicture, enterAtPicture, insertPictures, keepPictureLines, openRows, pastePictureSelection, pictureRows, removeRow, renamePicture, rowHistory, sameImages, saveRows, setRows } from './note-rows';
-import { continueNoteList, formatNote, removeNoteListPrefix, type NoteFormat } from './note-format';
+import { cleanEmptyNoteFormats, continueNoteList, formatNote, noteFormatStatus, removeNoteFormatBoundary, removeNoteListPrefix, typingFormatEdit, typingFormats, type NoteFormat } from './note-format';
 import { noteMarkup } from './note-markup';
+import type { InlineFormat } from './note-syntax';
 
 export type BodyPatch = Partial<Pick<Note,'content'|'images'|'fontSize'>>;
 interface Callbacks {
   change(patch: BodyPatch): void; error(message: string): void; paste(files: File[]): void;
   focus(): void; blur(): void;
+  formatState(value: ReturnType<typeof noteFormatStatus>): void;
 }
 const remote = Annotation.define<boolean>();
 const pictureMime='application/x-wallnote-picture-rows+json';
@@ -109,6 +111,7 @@ const selectPicture=EditorView.mouseSelectionStyle.of((v,event)=>{
 export function noteWritingView(parent: HTMLElement, content: string, images: NoteImage[], disabled: boolean, cb: Callbacks) {
   const mode=new Compartment(), initial=openRows(content,images);
   let saved={content,images}, locked=disabled, hasCaret=false, pendingPosition:number|null=null, refocus=false;
+  let composingFrom:number|null=null, composingFormats:InlineFormat[]=[];
   const urlAt=(e:MouseEvent)=>e.button===0 && e.ctrlKey && (e.target as Element).closest<HTMLElement>('[data-note-url]')?.dataset.noteUrl;
   const runRow=(v:EditorView,spec:TransactionSpec|null)=>{if(!spec || v.state.readOnly || v.composing)return false;v.dispatch(spec);return true;};
   const copy=(e:ClipboardEvent,v:EditorView,cut:boolean)=>{
@@ -119,12 +122,18 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
   };
   const objects=EditorView.decorations.compute([pictureRows,EditorState.readOnly],s=>Decoration.set(s.field(pictureRows).map(r=>Decoration.replace({widget:new Picture(r.image,s.readOnly,cb.error),inclusive:false}).range(r.pos,r.pos+1))));
   const view = new EditorView({parent,state:EditorState.create({doc:initial.doc,extensions:[
-    mode.of(editability(disabled)), pictureRows.init(()=>initial.rows), keepPictureLines, history(), rowHistory, EditorView.lineWrapping,
-    keymap.of([{key:'Backspace',run:v=>runRow(v,deletePicture(v.state,true))||runRow(v,removeNoteListPrefix(v.state))},{key:'Delete',run:v=>runRow(v,deletePicture(v.state,false))},
+    mode.of(editability(disabled)), pictureRows.init(()=>initial.rows), keepPictureLines, history(), rowHistory, EditorView.lineWrapping,typingFormats,cleanEmptyNoteFormats,
+    keymap.of([{key:'Backspace',run:v=>runRow(v,deletePicture(v.state,true))||runRow(v,removeNoteListPrefix(v.state))||runRow(v,removeNoteFormatBoundary(v.state,true))},{key:'Delete',run:v=>runRow(v,deletePicture(v.state,false))||runRow(v,removeNoteFormatBoundary(v.state,false))},
       {key:'Enter',run:v=>runRow(v,enterAtPicture(v.state))||runRow(v,continueNoteList(v.state))||insertNewline(v)},
       ...([['Mod-b','bold'],['Mod-i','italic'],['Mod-Shift-x','strike'],['Mod-Shift-9','checklist']] as const).map(([key,format])=>({key,run:(v:EditorView)=>runRow(v,formatNote(v.state,format))})),...historyKeymap,...standardKeymap]),
     EditorView.contentAttributes.of({'aria-label':'便签内容','aria-description':'Ctrl + 滚轮调整字号，Ctrl + V 粘贴文字或图片。','aria-multiline':'true',role:'textbox',spellcheck:'true'}),placeholder('便签内容'),
     objects, selectPicture, noteMarkup,
+    EditorView.inputHandler.of((v,from,to,text)=>{
+      if(v.composing||composingFrom!==null||v.state.readOnly)return false;
+      const spec=typingFormatEdit(v.state,from,to,text);
+      if(!spec)return false;
+      v.dispatch(spec);return true;
+    }),
     EditorView.decorations.compute([pictureRows],s=>Decoration.set(s.field(pictureRows).map(r=>Decoration.line({class:'note-picture-line'}).range(r.pos)))),
     EditorView.decorations.compute([pictureRows,'selection'],s=>{
       const {from,to}=s.selection.main;
@@ -135,7 +144,7 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
       beforeinput(event,v){
         const e=event as InputEvent, r=v.state.selection.main;
         if(e.cancelable && !e.isComposing && !v.composing && !v.state.readOnly){
-          const action=e.inputType==='deleteContentBackward'?deletePicture(v.state,true)??removeNoteListPrefix(v.state):e.inputType==='deleteContentForward'?deletePicture(v.state,false):e.inputType==='insertParagraph'?enterAtPicture(v.state)??continueNoteList(v.state):e.inputType==='insertLineBreak'?enterAtPicture(v.state):null;
+          const action=e.inputType==='deleteContentBackward'?deletePicture(v.state,true)??removeNoteListPrefix(v.state)??removeNoteFormatBoundary(v.state,true):e.inputType==='deleteContentForward'?deletePicture(v.state,false)??removeNoteFormatBoundary(v.state,false):e.inputType==='insertParagraph'?enterAtPicture(v.state)??continueNoteList(v.state):e.inputType==='insertLineBreak'?enterAtPicture(v.state):null;
           if(action){e.preventDefault();v.dispatch(action);return true;}
         }
         // Chromium can leave a trailing BR when replacing several editable DIVs
@@ -155,8 +164,21 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
       keydown(e,v){v.dom.classList.toggle('follow-link',e.ctrlKey);},keyup(e,v){v.dom.classList.toggle('follow-link',e.ctrlKey);},
       mousemove(e,v){v.dom.classList.toggle('follow-link',e.ctrlKey);},
       focus(){hasCaret=true;cb.focus();},blur(_e,v){v.dom.classList.remove('follow-link');cb.blur();},
+      compositionstart(_e,v){composingFrom=v.state.selection.main.from;composingFormats=[...v.state.field(typingFormats)];},
+      compositionend(_e,v){
+        setTimeout(()=>{
+          const from=composingFrom,formats=composingFormats;composingFrom=null;composingFormats=[];
+          if(from===null||!formats.length||!v.dom.isConnected||v.state.readOnly)return;
+          const to=v.state.selection.main.head;
+          if(to<from)return;
+          const spec=typingFormatEdit(v.state,from,to,v.state.sliceDoc(from,to),formats);
+          if(spec)v.dispatch(spec);
+        },0);
+      },
     }),
     EditorView.updateListener.of(u=>{
+      cb.formatState(noteFormatStatus(u.state));
+      if(u.docChanged&&composingFrom!==null)composingFrom=u.changes.mapPos(composingFrom,-1);
       if(u.docChanged && pendingPosition!==null)pendingPosition=u.changes.mapPos(pendingPosition,-1);
       if(u.transactions.some(tr=>tr.annotation(remote)))return;
       const rows=u.state.field(pictureRows);
@@ -168,6 +190,7 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
       }
     }),
   ]})});
+  cb.formatState(noteFormatStatus(view.state));
   const rowEnd=()=>{
     if(!hasCaret)return view.state.doc.length;
     // A paste can arrive before Chromium delivers the last

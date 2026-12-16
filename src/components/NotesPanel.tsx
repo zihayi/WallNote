@@ -4,7 +4,7 @@ import { activeDesktopNote, createNote } from '../../shared/state';
 import type { PanelProps } from '../module-views';
 import { api, errorMessage } from '../api';
 import { FrostedPanel } from './FrostedPanel';
-import { FloatingNote, NoteSelector, NoteTemplatePicker } from './Notes';
+import { FloatingNote, NoteSelector } from './Notes';
 
 export function NotesPanel({ state, desktop=false, noteId }:PanelProps) {
   const [error,setError]=useState(''), [busy,setBusy]=useState(false);
@@ -22,7 +22,6 @@ export function NotesPanel({ state, desktop=false, noteId }:PanelProps) {
       void api.dispatch({ type: 'note:selectDesktop', id }).catch(cause => setError(errorMessage(cause))).finally(() => setBusy(false));
     }} />
     <div className="planner-empty"><button className="button" disabled={busy} onClick={() => void add()}><Plus size={15} />新建便签</button></div>
-    <NoteTemplatePicker disabled={busy} onCreate={note=>{setBusy(true);void api.dispatch({type:'note:add',note}).catch(cause=>setError(errorMessage(cause))).finally(()=>setBusy(false));}}/>
     {error && <p className="widget-error" role="alert">{error}</p>}
   </FrostedPanel>;
 }

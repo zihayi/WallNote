@@ -1,16 +1,15 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { NoteImage } from '../../shared/types';
 import { maxNoteImageNameLength } from '../../shared/note-images';
 import { noteFontSize } from '../../shared/state';
 import { errorMessage } from '../api';
 import { noteWritingView, type BodyPatch } from './note-writing-view';
-import { Bold, CalendarDays, CheckSquare, Heading1, Italic, List, ListOrdered, Redo2, Strikethrough, Undo2 } from 'lucide-react';
+import { Bold, CalendarDays, CheckSquare, Italic, List, ListOrdered, Redo2, Strikethrough, Undo2 } from 'lucide-react';
 import { checklistProgress } from '../../shared/notes';
 import type { NoteFormat } from './note-format';
 
 const tools: { command: NoteFormat | 'undo' | 'redo'; label: string; icon: typeof Bold }[] = [
   { command: 'checklist', label: '待办清单（Ctrl + Shift + 9）', icon: CheckSquare },
-  { command: 'heading', label: '标题', icon: Heading1 },
   { command: 'bold', label: '粗体（Ctrl + B）', icon: Bold },
   { command: 'italic', label: '斜体（Ctrl + I）', icon: Italic },
   { command: 'strike', label: '删除线', icon: Strikethrough },
@@ -42,6 +41,7 @@ interface Props {
 }
 export function NoteBody(props: Props) {
   const host=useRef<HTMLDivElement>(null), editor=useRef<ReturnType<typeof noteWritingView>|null>(null);
+  const [formatState,setFormatState]=useState({heading:0,bold:false,italic:false,strike:false});
   const importing=useRef(false), latest=useRef(props); latest.current=props;
   const size = props.fontSize ?? noteFontSize.initial, currentSize = useRef(size);
   const add=async (files:File[])=>{
@@ -59,6 +59,7 @@ export function NoteBody(props: Props) {
     const p=latest.current, view=noteWritingView(host.current!,p.content,p.images??[],!!p.disabled,{
       change:patch=>latest.current.onChange(patch),error:message=>latest.current.onError(message),
       paste:files=>{void add(files);},focus:()=>latest.current.onFocus?.(),blur:()=>latest.current.onBlur?.(),
+      formatState:value=>setFormatState(previous=>Object.keys(value).every(key=>value[key as keyof typeof value]===previous[key as keyof typeof previous])?previous:value),
     });
     editor.current=view;return ()=>{editor.current=null;view.destroy();};
   },[]);
@@ -85,7 +86,7 @@ export function NoteBody(props: Props) {
   },[]);
   const progress = checklistProgress(props.content);
   return <div className="note-body">
-    <div className="note-toolbar" role="group" aria-label="便签编辑工具">{tools.map(({command,label,icon:Icon})=><button key={command} type="button" className="icon-button" disabled={props.disabled} title={label} aria-label={label} onMouseDown={event=>event.preventDefault()} onClick={()=>editor.current?.command(command)}><Icon size={14}/></button>)}</div>
+    <div className="note-toolbar" role="group" aria-label="便签编辑工具"><select aria-label="段落样式" title="标题大小" disabled={props.disabled} value={formatState.heading} onChange={event=>editor.current?.command((['paragraph','heading','heading2','heading3'] as const)[Number(event.target.value)])}><option value="0">正文</option><option value="1">大标题</option><option value="2">中标题</option><option value="3">小标题</option></select>{tools.map(({command,label,icon:Icon})=><button key={command} type="button" className="icon-button" disabled={props.disabled} title={label} aria-label={label} aria-pressed={command==='bold'||command==='italic'||command==='strike'?formatState[command]:undefined} onMouseDown={event=>event.preventDefault()} onClick={()=>editor.current?.command(command)}><Icon size={14}/></button>)}</div>
     {progress.total > 0 && <div className="note-check-progress" aria-label={`便签待办已完成 ${progress.completed} / ${progress.total}`}><span>待办 {progress.completed} / {progress.total}</span><progress max={progress.total} value={progress.completed}/></div>}
     <div ref={host} className="note-writing" style={{fontSize:size}}/>
   </div>;

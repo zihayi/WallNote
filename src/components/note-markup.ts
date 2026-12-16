@@ -1,6 +1,7 @@
-import { EditorState, type Range } from '@codemirror/state';
-import { Decoration, EditorView, WidgetType } from '@codemirror/view';
+import { EditorState, StateField, type Range } from '@codemirror/state';
+import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import { checklistLine } from '../../shared/notes';
+import { noteSyntax, syntaxFor } from './note-syntax';
 
 class ChecklistBox extends WidgetType {
   constructor(readonly checked: boolean, readonly label: string, readonly disabled: boolean) { super(); }
@@ -25,19 +26,35 @@ class ChecklistBox extends WidgetType {
   }
 }
 
-export const noteMarkup = EditorView.decorations.compute(['doc', EditorState.readOnly], state => {
-  const marks: Range<Decoration>[] = [];
+function decorate(state: EditorState) {
+  const marks: Range<Decoration>[] = [], atomic: Range<Decoration>[] = [];
+  const syntax=syntaxFor(state);
+  const hidden: {from:number;to:number}[]=[];
+  for(const range of syntax.hidden) {
+    const previous=hidden.at(-1);
+    if(previous && range.from<=previous.to)previous.to=Math.max(previous.to,range.to);
+    else hidden.push({...range});
+  }
+  for(const range of hidden) {
+    const decoration=Decoration.replace({inclusive:false}).range(range.from,range.to);
+    marks.push(decoration);atomic.push(decoration);
+  }
+  for(const span of syntax.inline) if(span.open.to<span.close.from)marks.push(Decoration.mark({class:`note-${span.kind}`}).range(span.open.to,span.close.from));
+  for(const heading of syntax.headings)marks.push(Decoration.line({class:`note-heading note-heading-${Math.min(3,heading.level)}`}).range(state.doc.lineAt(heading.from).from));
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n), checklist = checklistLine.exec(line.text);
-    if (checklist) {
+    if (checklist && !syntax.code.some(span=>span.from<=line.from&&span.to>=line.to)) {
       const checked = checklist[2] !== ' ';
-      marks.push(Decoration.replace({ widget: new ChecklistBox(checked, line.text.slice(checklist[0].length), state.readOnly) }).range(line.from + checklist[1].length, line.from + checklist[0].length));
+      const box=Decoration.replace({ widget: new ChecklistBox(checked, line.text.slice(checklist[0].length), state.readOnly),inclusive:false }).range(line.from + checklist[1].length, line.from + checklist[0].length);
+      marks.push(box);atomic.push(box);
       if (checked) marks.push(Decoration.line({ class: 'note-check-done' }).range(line.from));
     }
-    if (/^#{1,3} /.test(line.text)) marks.push(Decoration.line({ class: 'note-heading' }).range(line.from));
-    for (const [pattern, className] of [[/\*\*([^*\n]+)\*\*/g, 'note-bold'], [/(?<!\*)\*([^*\n]+)\*(?!\*)/g, 'note-italic'], [/~~([^~\n]+)~~/g, 'note-strike']] as const) {
-      for (const match of line.text.matchAll(pattern)) marks.push(Decoration.mark({ class: className }).range(line.from + match.index!, line.from + match.index! + match[0].length));
-    }
   }
-  return Decoration.set(marks, true);
+  return {decorations:Decoration.set(marks,true),atomic:Decoration.set(atomic,true)};
+}
+const markup=StateField.define<{decorations:DecorationSet;atomic:DecorationSet}>({
+  create:decorate,
+  update:(value,tr)=>tr.docChanged||tr.startState.readOnly!==tr.state.readOnly?decorate(tr.state):value,
+  provide:field=>[EditorView.decorations.from(field,value=>value.decorations),EditorView.atomicRanges.of(view=>view.state.field(field).atomic)],
 });
+export const noteMarkup=[noteSyntax,markup];

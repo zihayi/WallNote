@@ -31,9 +31,9 @@ try {
   await expect(page.getByRole('heading',{level:1})).toHaveText('桌面工作台');
   await nav('便签').click();
   await page.locator('.page-heading').getByRole('button',{name:'新建便签',exact:true}).click();
-  await page.getByRole('button',{name:'购物清单',exact:true}).click();
   await page.getByRole('textbox',{name:'便签标题'}).fill('功能验收便签');
   const body=page.getByRole('textbox',{name:'便签内容'});
+  await replaceNoteBody(body,'- [ ] 蔬菜水果\n- [ ] 日常用品\n- [ ] 其他\n');
   await expect(body.getByRole('checkbox')).toHaveCount(3);
   const first=body.getByRole('checkbox',{name:'便签待办：蔬菜水果',exact:true});
   await first.click();await expect(first).toBeChecked();
@@ -63,10 +63,32 @@ try {
   await page.locator('.page-heading').getByRole('button',{name:'新建便签',exact:true}).click();
   await page.getByRole('textbox',{name:'便签标题'}).fill('排版验收');await replaceNoteBody(body,'重点文字');
   await body.press('Control+a');await page.getByRole('button',{name:'粗体（Ctrl + B）',exact:true}).click();
-  await expect(body.locator('.note-bold')).toHaveText('**重点文字**');
+  await expect(body.locator('.note-bold')).toHaveText('重点文字');
   await page.getByRole('button',{name:'撤销',exact:true}).click();await expect(body).toHaveText('重点文字');
+  await page.getByRole('button',{name:'重做',exact:true}).click();
+  await page.getByRole('button',{name:'斜体（Ctrl + I）',exact:true}).click();
+  await expect(body.locator('.note-italic')).toHaveText('重点文字');await expect(body.locator('.note-bold')).toHaveText('重点文字');
+  await page.getByRole('button',{name:'粗体（Ctrl + B）',exact:true}).click();await expect(body.locator('.note-bold')).toHaveCount(0);
+  await expect(body.locator('.note-italic')).toHaveText('重点文字');
+  await page.getByRole('button',{name:'斜体（Ctrl + I）',exact:true}).click();await expect(body.locator('.note-italic')).toHaveCount(0);
+  const textSize=await body.locator('.cm-line').evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+  for(const [level,ratio] of [['1',1.65],['2',1.4],['3',1.2],['0',1]]){
+    await page.getByRole('combobox',{name:'段落样式'}).selectOption(level);
+    await expect(body).toHaveText('重点文字');
+    expect(await body.locator('.cm-line').evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo(textSize*ratio,1);
+  }
   await page.getByRole('button',{name:'待办清单（Ctrl + Shift + 9）',exact:true}).click();
   await expect(body.getByRole('checkbox',{name:'便签待办：重点文字'})).toBeVisible();
+  await body.press('Control+a');await body.press('Backspace');
+  await page.getByRole('button',{name:'粗体（Ctrl + B）',exact:true}).click();await page.getByRole('button',{name:'斜体（Ctrl + I）',exact:true}).click();
+  await body.pressSequentially('typed');
+  await expect(body).toHaveText('typed');await expect(body.locator('.note-bold')).toHaveText('typed');await expect(body.locator('.note-italic')).toHaveText('typed');
+  await page.getByRole('combobox',{name:'段落样式'}).selectOption('1');
+  await page.screenshot({path:`test-results/productivity-formatting${native?'-native':''}.png`});
+  await body.press('Control+a');await body.press('Backspace');
+  await page.getByRole('button',{name:'粗体（Ctrl + B）',exact:true}).click();
+  await body.dispatchEvent('compositionstart',{data:''});await page.keyboard.insertText('中文输入');await body.dispatchEvent('compositionend',{data:'中文输入'});
+  await expect(body).toHaveText('中文输入');await expect(body.locator('.note-bold')).toHaveText('中文输入');
   await page.getByRole('button',{name:'保存便签',exact:true}).click();
 
   await nav('待办清单').click();
@@ -118,7 +140,8 @@ try {
     await expect.poll(async()=>(await state()).notes.find(n=>n.id===saved.id)).toMatchObject({archived:true,tags:['工作','计划']});
   }else{
     await nav('工作台').click();const panel=page.locator('.floating-note,.empty-notes-panel').first();
-    await panel.getByRole('combobox',{name:'从模板新建便签'}).selectOption('daily');
+    await panel.getByRole('button',{name:'新建便签',exact:true}).click();
+    await replaceNoteBody(page.locator('.floating-note').getByRole('textbox',{name:'便签内容'}),'- [ ] 最重要的一件事\n- [ ] 下一步行动\n');
     await expect(page.locator('.floating-note').getByRole('checkbox')).toHaveCount(2);
     await page.locator('.floating-note').getByRole('checkbox').first().click();
     await expect.poll(async()=>(await state()).notes[0].content).toContain('- [x] 最重要的一件事');
@@ -127,6 +150,6 @@ try {
     await page.screenshot({path:'test-results/productivity-narrow.png',fullPage:true});
   }
   expect(errors).toEqual([]);
-  console.log(`Productivity ${native?'Electron':'browser'} smoke passed: checklist/undo/list continuation/images, formatting, templates/tags/search/copy/archive, deadlines/subtasks/filters/persistence, ${native?'native widget IPC and backup restore/restart':'desktop autosave and narrow layout'}.`);
+  console.log(`Productivity ${native?'Electron':'browser'} smoke passed: checklist/undo/list continuation/images, formatting, tags/search/copy/archive, deadlines/subtasks/filters/persistence, ${native?'native widget IPC and backup restore/restart':'desktop autosave and narrow layout'}.`);
 }catch(error){if(page&&!page.isClosed())await page.screenshot({path:`test-results/productivity-failure${native?'-native':''}.png`,fullPage:true}).catch(()=>{});throw error;}
 finally {await app?.close();await browser?.close();if(server)await new Promise(resolve=>server.httpServer.close(resolve));}

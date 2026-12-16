@@ -8,7 +8,8 @@ import { Modal } from './Modal';
 import { FrostedPanel } from './FrostedPanel';
 import { colorLabels, NoteColorPicker, noteStyle } from './NoteAppearance';
 import type { BodyPatch } from './note-writing-view';
-import { checklistProgress, noteTemplates, parseNoteTags, validNoteDetails } from '../../shared/notes';
+import { checklistProgress, parseNoteTags, validNoteDetails } from '../../shared/notes';
+import { plainNoteText } from './note-syntax';
 import '../notes.css';
 
 const WritingBody=lazy(()=>import('./NoteBody').then(m=>({default:m.NoteBody})));
@@ -27,12 +28,13 @@ function relativeDate(date: string): string {
 
 export function NoteCard({ note, onEdit, onPin, onDelete, onArchive, onDuplicate, onError }: { note: Note; onEdit: () => void; onPin: () => void; onDelete: () => void; onArchive: () => void; onDuplicate: () => void; onError:(message:string)=>void }) {
   const progress = checklistProgress(note.content);
+  const content = plainNoteText(note.content);
   let pos=0;
-  const excerpt=noteLinks(note.content).flatMap(link=>{
-    const text=note.content.slice(pos,link.from);pos=link.to;
-    return [text,<span key={link.from} className="note-web-link" data-note-url={link.url}>{note.content.slice(link.from,link.to)}</span>];
+  const excerpt=noteLinks(content).flatMap(link=>{
+    const text=content.slice(pos,link.from);pos=link.to;
+    return [text,<span key={link.from} className="note-web-link" data-note-url={link.url}>{content.slice(link.from,link.to)}</span>];
   });
-  excerpt.push(note.content.slice(pos));
+  excerpt.push(content.slice(pos));
   return <article className={`note-card ${note.color} ${note.backgroundColor ? 'custom-note' : ''}`} style={noteStyle(note)}>
     <button className="note-content-button" onClick={event=>{
       const url=event.ctrlKey && event.button===0 && (event.target as Element).closest<HTMLElement>('[data-note-url]')?.dataset.noteUrl;
@@ -79,7 +81,6 @@ export function NoteEditor({ note, onSave, onClose }: { note: Note | null; onSav
     if (success) onClose();
   };
   return <Modal title={note ? '编辑便签' : '新建便签'} onClose={close} className="note-editor-modal">
-    {!note && empty && <div className="note-templates"><span>从模板开始</span>{noteTemplates.map(template=><button key={template.id} className="button small" disabled={busy} onClick={()=>setDraft(current=>({...current,title:template.title(),content:template.content,color:template.color}))}>{template.name}</button>)}</div>}
     <div className={`note-editor ${draft.color} ${draft.backgroundColor ? 'custom-note' : ''}`} style={noteStyle(draft)} onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void save(); } }}>
       <input data-autofocus aria-label="便签标题" placeholder="便签标题" maxLength={120} disabled={busy} value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} />
       <NoteBody content={draft.content} images={draft.images} fontSize={draft.fontSize} disabled={busy} onChange={patch=>setDraft(current=>({...current,...patch}))} onImportingChange={setImporting} onError={setError} />
@@ -97,13 +98,6 @@ export function NoteSelector({ notes, value = '', disabled = false, onSelect }: 
     {!value && <option value="" disabled>{notes.length ? '按标题选择便签' : '暂无便签'}</option>}
     {notes.map((note, index) => <option key={note.id} value={note.id}>{note.title.trim() || `无标题便签 ${index + 1}`}{note.title.trim() && notes.some(item => item.id !== note.id && item.title.trim() === note.title.trim()) ? ` (${index + 1})` : ''}</option>)}
   </select>{value?<ChevronDown size={14} aria-hidden="true"/>:<span>{notes.length} 张</span>}</div>;
-}
-
-export function NoteTemplatePicker({ disabled, onCreate }: { disabled?: boolean; onCreate: (note: Note) => void }) {
-  return <select className="note-template-picker" aria-label="从模板新建便签" title="从模板新建便签" disabled={disabled} value="" onChange={event=>{
-    const template=noteTemplates.find(item=>item.id===event.target.value);
-    if(template) onCreate({...createNote(),title:template.title(),content:template.content,color:template.color,pinned:true});
-  }}><option value="" disabled>模板</option>{noteTemplates.map(template=><option key={template.id} value={template.id}>{template.name}</option>)}</select>;
 }
 
 export function FloatingNote({ note, state, desktop = true }: { note: Note; state: AppState; desktop?: boolean }) {
@@ -190,7 +184,7 @@ export function FloatingNote({ note, state, desktop = true }: { note: Note; stat
   </>}>
     <div className="note-title-row"><input aria-label="便签标题" placeholder="无标题便签" value={draft.title} maxLength={120} disabled={disabled} onFocus={() => setFocusedField('title')} onPointerDown={() => setFocusedField('title')} onChange={event => change({title:event.target.value})} onBlur={() => { setFocusedField(null); void flush(); }} />
       <NoteSelector notes={state.notes} value={note.id} disabled={disabled || confirmDelete} onSelect={id => void run({ type: 'note:selectDesktop', id })} /></div>
-    <div className="note-desktop-tools"><NoteTemplatePicker disabled={disabled} onCreate={note=>void run({type:'note:add',note})}/>{note.tags?.length ? <span className="note-tag-summary" title={note.tags.join(' · ')}>{note.tags.map(tag=>`#${tag}`).join(' ')}</span> : <span/>}<button className="icon-button" title="归档后可在管理面板恢复" aria-label="归档当前便签" disabled={disabled} onClick={()=>void run({type:'note:update',id:note.id,changes:{archived:true}})}><Archive size={14}/></button></div>
+    <div className="note-desktop-tools">{note.tags?.length ? <span className="note-tag-summary" title={note.tags.join(' · ')}>{note.tags.map(tag=>`#${tag}`).join(' ')}</span> : <span/>}<button className="icon-button" title="归档后可在管理面板恢复" aria-label="归档当前便签" disabled={disabled} onClick={()=>void run({type:'note:update',id:note.id,changes:{archived:true}})}><Archive size={14}/></button></div>
     <NoteBody content={draft.content} images={draft.images} fontSize={draft.fontSize} disabled={disabled} onChange={change} onImportingChange={setImporting} onError={setError} onFocus={()=>setFocusedField('content')} onBlur={()=>{setFocusedField(null);void flush();}} />
     {confirmDelete && <div className="note-delete-confirm" role="alertdialog" aria-label="删除便签"><p>删除「{draft.title || '无标题便签'}」及其中的图片？</p><div><button className="button small" disabled={disabled} onClick={() => setConfirmDelete(false)}>取消</button><button className="button danger small" disabled={disabled} onClick={() => void run({ type: 'note:delete', id: note.id })}>确认删除便签</button></div></div>}
     {error && <div className="floating-error" role="alert">{error}</div>}
