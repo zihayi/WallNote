@@ -14,6 +14,8 @@ export interface Note {
   backgroundColor?: string | null;
   fontSize?: number;
   images?: NoteImage[];
+  tags?: string[];
+  archived?: boolean;
   pinned: boolean;
   updatedAt: string;
   position?: { x: number; y: number; width: number; height: number };
@@ -30,6 +32,9 @@ export interface Task {
   completed: boolean;
   priority: boolean;
   createdAt: string;
+  dueDate?: string | null;
+  description?: string;
+  subtasks?: { id: string; text: string; completed: boolean }[];
 }
 
 export interface ScheduleEvent {
@@ -113,13 +118,15 @@ export type Action =
   | DrawerFolderAction
   | import('./slideshow').PlaylistAction
   | { type: 'note:add'; note: Note }
-  | { type: 'note:update'; id: string; changes: Partial<Pick<Note, 'title' | 'content' | 'color' | 'backgroundColor' | 'fontSize' | 'images' | 'pinned' | 'position'>> }
+  | { type: 'note:update'; id: string; changes: Partial<Pick<Note, 'title' | 'content' | 'color' | 'backgroundColor' | 'fontSize' | 'images' | 'pinned' | 'position' | 'tags' | 'archived'>> }
   | { type: 'note:delete'; id: string }
   | { type: 'note:selectDesktop'; id: string }
   | { type: 'task:add'; task: Task }
   | { type: 'task:toggle'; id: string }
   | { type: 'task:priority'; id: string }
   | { type: 'task:update'; id: string; text: string }
+  | { type: 'task:edit'; id: string; changes: Partial<Pick<Task, 'text' | 'dueDate' | 'description' | 'subtasks'>> }
+  | { type: 'task:subtaskToggle'; id: string; subtaskId: string }
   | { type: 'task:delete'; id: string }
   | { type: 'task:clearCompleted' }
   | { type: 'event:add'; event: ScheduleEvent }

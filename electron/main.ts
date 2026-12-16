@@ -311,6 +311,7 @@ function validateAction(value: unknown): asserts value is Action {
   const allowed: Record<string, string[]> = {
     'note:add': ['type', 'note'], 'note:update': ['type', 'id', 'changes'], 'note:delete': ['type', 'id'], 'note:selectDesktop': ['type', 'id'],
     'task:add': ['type', 'task'], 'task:toggle': ['type', 'id'], 'task:priority': ['type', 'id'], 'task:update': ['type', 'id', 'text'], 'task:delete': ['type', 'id'], 'task:clearCompleted': ['type'],
+    'task:edit': ['type', 'id', 'changes'], 'task:subtaskToggle': ['type', 'id', 'subtaskId'],
     'event:add': ['type', 'event'], 'event:update': ['type', 'id', 'changes'], 'event:delete': ['type', 'id'], 'calendar:select': ['type', 'date'],
     'widget:topmost': ['type', 'key', 'enabled'],
     'drawer:create': ['type','id','name'], 'drawer:rename': ['type','id','name'], 'drawer:remove': ['type','id'], 'drawer:move': ['type','id','folderId'],
@@ -326,11 +327,12 @@ function validateAction(value: unknown): asserts value is Action {
   if (!keys || Object.keys(action).some(k => !keys.includes(k) && !optional.includes(k)) || keys.some(k => !(k in action))) throw new Error('无效的操作参数');
   if (action.expectedRevision !== undefined && (typeof action.expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(action.expectedRevision))) throw new Error('无效的日程版本。');
   if ('id' in action && (typeof action.id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(action.id))) throw new Error('无效的项目编号');
-  if (value.type === 'note:update' || value.type === 'settings:update' || value.type === 'event:update') {
-    const fields = value.type === 'note:update' ? ['title', 'content', 'color', 'backgroundColor', 'fontSize', 'images', 'pinned', 'position'] : value.type === 'event:update' ? ['title', 'date', 'start', 'end', 'description', 'color'] : ['alwaysOnTop', 'launchAtLogin', 'desktopEnabled', ...moduleFlags, 'moduleSlots', 'glassEnabled', 'drawerMenuMode', ...modulePositions];
+  if (value.type === 'note:update' || value.type === 'settings:update' || value.type === 'event:update' || value.type === 'task:edit') {
+    const fields = value.type === 'task:edit' ? ['text', 'dueDate', 'description', 'subtasks'] : value.type === 'note:update' ? ['title', 'content', 'color', 'backgroundColor', 'fontSize', 'images', 'pinned', 'position', 'tags', 'archived'] : value.type === 'event:update' ? ['title', 'date', 'start', 'end', 'description', 'color'] : ['alwaysOnTop', 'launchAtLogin', 'desktopEnabled', ...moduleFlags, 'moduleSlots', 'glassEnabled', 'drawerMenuMode', ...modulePositions];
     if (!action.changes || typeof action.changes !== 'object' || Array.isArray(action.changes) || Object.keys(action.changes).some(k => !fields.includes(k))) throw new Error('无效的修改参数');
   }
   if (value.type === 'task:update' && typeof action.text !== 'string') throw new Error('无效的任务内容');
+  if (value.type === 'task:subtaskToggle' && (typeof action.subtaskId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(action.subtaskId))) throw new Error('无效的子任务编号');
   if (value.type.startsWith('wallpaper:') && 'id' in action && !allWallpapers(store.state).some(w => w.id === action.id)) throw new Error('找不到这张壁纸');
 }
 

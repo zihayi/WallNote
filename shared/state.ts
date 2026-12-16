@@ -7,6 +7,8 @@ import { isModule, validFrame, validFrames, validModuleList } from './snap-layou
 import { allWallpapers, builtInWallpapers } from './wallpapers';
 import { reducePlaylist, removePlaylistWallpapers, validSlideshow } from './slideshow';
 import { editDrawerFolders, validDrawerFolders } from './drawer-folders';
+import { validTaskDetails } from './tasks';
+import { validNoteDetails } from './notes';
 export { allWallpapers, builtInWallpapers };
 
 export const noteColors = ['butter', 'lavender', 'mint', 'rose', 'sky'] as const;
@@ -17,7 +19,7 @@ export function validWidgetKey(value: unknown): value is string {
 }
 
 export function activeDesktopNote(state: AppState): Note | undefined {
-  const notes = state.notes.filter(note => note.pinned);
+  const notes = state.notes.filter(note => note.pinned && !note.archived);
   return notes.find(note => note.id === state.settings.activeDesktopNote) ?? notes[0];
 }
 
@@ -40,7 +42,7 @@ export function createInitialState(): AppState {
     appliedWallpaperId: null,
     settings: { alwaysOnTop: false, launchAtLogin: false, desktopEnabled: true, showDesktopTasks: true, showDesktopCalendar: true, showDesktopSchedule: true, showDesktopNotes: true, glassEnabled: true, topmostWidgets: [], layoutVersion: 4 },
     notes: [
-      { id: 'welcome', title: '使用说明', content: '点击显示按钮，将便签加入桌面。\n拖标题移动卡片，拖边角缩放，图钉用于置顶。\n\n内容会自动保存，多张便签可用箭头切换。', color: 'butter', pinned: false, updatedAt: now },
+      { id: 'welcome', title: '使用说明', content: '# 开始使用\n点击显示按钮，将便签加入桌面。\n拖标题移动卡片，拖边角缩放，图钉用于置顶。\n\n- [ ] 试试工具栏里的待办清单\n- [ ] 从模板新建每日计划\n\n桌面编辑会自动保存，标题下拉框可切换便签。\nCtrl + V 粘贴图片，Ctrl + 滚轮调整字号。', color: 'butter', pinned: false, updatedAt: now },
       { id: 'inspiration', title: '项目记录', content: '项目：\n负责人：\n截止日期：\n\n备注：', color: 'lavender', pinned: false, updatedAt: now },
       { id: 'little-things', title: '备忘', content: '在这里记录需要保留的信息。', color: 'mint', pinned: false, updatedAt: now },
     ],
@@ -72,24 +74,41 @@ export function reduceState(state: AppState, action: Action): AppState {
     case 'note:add':
       if (state.notes.some(n => n.id === action.note.id)) return state;
       return { ...state, notes: [action.note, ...state.notes], settings: action.note.pinned ? { ...state.settings, activeDesktopNote: action.note.id } : state.settings };
-    case 'note:update':
-      return { ...state, notes: state.notes.map(note => note.id === action.id ? { ...note, ...action.changes, updatedAt: Object.keys(action.changes).every(key => key === 'position') ? note.updatedAt : new Date().toISOString() } : note), settings: action.changes.pinned === true ? { ...state.settings, activeDesktopNote: action.id } : action.changes.pinned === false ? { ...state.settings, topmostWidgets: (state.settings.topmostWidgets ?? []).filter(key => key !== `note:${action.id}`) } : state.settings };
+    case 'note:update': {
+      const changes = { ...action.changes, ...(action.changes.archived === true ? { pinned: false } : action.changes.pinned === true ? { archived: false } : {}) };
+      return { ...state, notes: state.notes.map(note => note.id === action.id ? { ...note, ...changes, updatedAt: Object.keys(changes).every(key => key === 'position') ? note.updatedAt : new Date().toISOString() } : note), settings: changes.pinned === true ? { ...state.settings, activeDesktopNote: action.id } : changes.pinned === false ? { ...state.settings, topmostWidgets: (state.settings.topmostWidgets ?? []).filter(key => key !== `note:${action.id}`) } : state.settings };
+    }
     case 'note:delete': {
       const notes = state.notes.filter(note => note.id !== action.id);
       const wasActive = activeDesktopNote(state)?.id === action.id;
-      const next = wasActive ? notes.find(note => note.pinned) ?? notes[Math.min(state.notes.findIndex(note => note.id === action.id), notes.length - 1)] : undefined;
+      const available = notes.filter(note => !note.archived);
+      const next = wasActive ? available.find(note => note.pinned) ?? available[Math.min(state.notes.findIndex(note => note.id === action.id), available.length - 1)] : undefined;
       return { ...state, notes: next ? notes.map(note => note.id === next.id ? { ...note, pinned: true } : note) : notes, settings: { ...state.settings, ...(wasActive || state.settings.activeDesktopNote === action.id ? { activeDesktopNote: next?.id } : {}), topmostWidgets: (state.settings.topmostWidgets ?? []).filter(key => key !== `note:${action.id}`) } };
     }
     case 'note:selectDesktop': {
-      if (!state.notes.some(note => note.id === action.id)) throw new Error('该便签已被删除。');
+      if (!state.notes.some(note => note.id === action.id && !note.archived)) throw new Error('该便签已被删除或归档，请先在管理面板恢复。');
       return { ...state, notes: state.notes.map(note => note.id === action.id && !note.pinned ? { ...note, pinned: true } : note), settings: { ...state.settings, activeDesktopNote: action.id, showDesktopNotes: true } };
     }
     case 'task:add':
       if (!action.task.text.trim() || state.tasks.some(t => t.id === action.task.id)) return state;
       return { ...state, tasks: [action.task, ...state.tasks] };
-    case 'task:toggle': return { ...state, tasks: state.tasks.map(task => task.id === action.id ? { ...task, completed: !task.completed } : task) };
+    case 'task:toggle': return { ...state, tasks: state.tasks.map(task => task.id === action.id ? { ...task, completed: !task.completed, ...(!task.completed && task.subtasks ? { subtasks: task.subtasks.map(item => ({ ...item, completed: true })) } : {}) } : task) };
     case 'task:priority': return { ...state, tasks: state.tasks.map(task => task.id === action.id ? { ...task, priority: !task.priority } : task) };
     case 'task:update': return action.text.trim() ? { ...state, tasks: state.tasks.map(task => task.id === action.id ? { ...task, text: action.text.trim() } : task) } : state;
+    case 'task:edit': {
+      if (!state.tasks.some(task => task.id === action.id)) throw new Error('该待办已被删除。');
+      return { ...state, tasks: state.tasks.map(task => {
+        if (task.id !== action.id) return task;
+        const next = { ...task, ...action.changes };
+        if (typeof next.text !== 'string' || !next.text.trim() || next.text.length > 500 || !validTaskDetails(next as unknown as Record<string, unknown>)) throw new Error('请检查待办内容、截止日期和子任务。');
+        return { ...next, text: next.text.trim(), ...(next.subtasks?.some(item => !item.completed) ? { completed: false } : {}) };
+      }) };
+    }
+    case 'task:subtaskToggle': return { ...state, tasks: state.tasks.map(task => task.id === action.id ? {
+      ...task,
+      ...(task.subtasks?.some(item => item.id === action.subtaskId && item.completed) ? { completed: false } : {}),
+      subtasks: task.subtasks?.map(item => item.id === action.subtaskId ? { ...item, completed: !item.completed } : item),
+    } : task) };
     case 'task:delete': return { ...state, tasks: state.tasks.filter(task => task.id !== action.id) };
     case 'task:clearCompleted': return { ...state, tasks: state.tasks.filter(task => !task.completed) };
     case 'event:add': {
@@ -190,6 +209,8 @@ export function isValidState(value: unknown): value is AppState {
   if (value.phoneSync !== undefined && !validPhoneSync(value.phoneSync)) return false;
   if (value.notes.some(note => !isRecord(note) || note.backgroundColor != null && (typeof note.backgroundColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(note.backgroundColor)))) return false;
   if (value.notes.some(note => !isRecord(note) || !validNoteImages(note.images))) return false;
+  if (value.notes.some(note => !isRecord(note) || !validNoteDetails(note))) return false;
+  if (value.tasks.some(task => !isRecord(task) || !validTaskDetails(task))) return false;
   if (value.notes.some(n => n.fontSize !== undefined && (!Number.isInteger(n.fontSize) || n.fontSize < noteFontSize.min || n.fontSize > noteFontSize.max))) return false;
   const notesValid = value.notes.every(n => isRecord(n) && isId(n.id) && isText(n.title, 120) && isText(n.content, 50000) && noteColors.includes(n.color as Note['color']) && typeof n.pinned === 'boolean' && isText(n.updatedAt, 50) && Number.isFinite(Date.parse(n.updatedAt)) && (n.position === undefined || (isRecord(n.position) && ['x', 'y', 'width', 'height'].every(k => typeof n.position === 'object' && Number.isFinite((n.position as Record<string, unknown>)[k])) && Number(n.position.width) >= 240 && Number(n.position.width) <= 2000 && Number(n.position.height) >= 200 && Number(n.position.height) <= 2000)));
   const tasksValid = value.tasks.every(t => isRecord(t) && isId(t.id) && isText(t.text, 500) && t.text.trim().length > 0 && typeof t.completed === 'boolean' && typeof t.priority === 'boolean' && isText(t.createdAt, 50) && Number.isFinite(Date.parse(t.createdAt)));

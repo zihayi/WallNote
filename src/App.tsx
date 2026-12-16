@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, CalendarDays, CheckCheck, CheckCircle2, ChevronRight, CircleHelp, FolderOpen, Heart, Image, LayoutDashboard, Loader2, Maximize2, Minus, Monitor, PanelTop, Pin, Plus, Search, Settings, ShieldCheck, SlidersHorizontal, StickyNote, Trash2, X } from 'lucide-react';
-import type { Action, AppInfo, DesktopCommand, DesktopStatus, Note, Page, Wallpaper } from '../shared/types';
-import { allWallpapers } from '../shared/state';
+import type { Action, AppInfo, DesktopCommand, DesktopStatus, Note, Page, Task, Wallpaper } from '../shared/types';
+import { allWallpapers, createNote } from '../shared/state';
 import { calendarEvents, dateKey } from '../shared/calendar';
 import { api, errorMessage, isDesktop, wallpaperURL } from './api';
 import { Modal } from './components/Modal';
@@ -22,6 +22,8 @@ import { assignedModules } from '../shared/snap-layout';
 import { modules } from '../shared/modules';
 import { thumbnailURL } from '../shared/wallpapers';
 import './manager.css';
+import { sortTasks, taskFilters, taskMatches, type TaskFilter, type TaskSort } from '../shared/tasks';
+import { useToday } from './use-today';
 
 const navigation: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: '工作台', icon: LayoutDashboard },
@@ -56,8 +58,12 @@ export default function App() {
   const [playerOpen, setPlayerOpen] = useState(false);
   const openPlayer = () => { setPlayerOpen(true); setPage('wallpapers'); };
   const [noteFilter, setNoteFilter] = useState('all');
-  const [taskFilter, setTaskFilter] = useState('all');
-  const [taskSort, setTaskSort] = useState('priority');
+  const [noteQuery, setNoteQuery] = useState('');
+  const [noteTag, setNoteTag] = useState('');
+  const [taskFilter, setTaskFilter] = useState<TaskFilter>('all');
+  const [taskSort, setTaskSort] = useState<TaskSort>('priority');
+  const [taskQuery, setTaskQuery] = useState('');
+  const today = useToday();
   const [busy, setBusy] = useState('');
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [desktopStatus, setDesktopStatus] = useState<DesktopStatus>({ enabled: true, active: false, displays: 0, widgets: 0, error: null });
@@ -118,15 +124,16 @@ export default function App() {
   const wallpapers = allWallpapers(state);
   const unfinished = state.tasks.filter(task => !task.completed);
   const completed = state.tasks.length - unfinished.length;
-  const visibleNotes = page==='notes'?state.notes.filter(n => noteFilter === 'all' || n.pinned).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)):[];
-  const visibleTasks = page==='tasks'?state.tasks.filter(t => taskFilter === 'all' || (taskFilter === 'active' ? !t.completed : taskFilter === 'completed' ? t.completed : t.priority && !t.completed)).sort((a,b)=>taskSort==='priority'?Number(a.completed)-Number(b.completed)||Number(b.priority)-Number(a.priority):Date.parse(b.createdAt)-Date.parse(a.createdAt)):[];
+  const visibleNotes = page==='notes'?state.notes.filter(n => (noteFilter === 'archived' ? n.archived : !n.archived && (noteFilter === 'all' || n.pinned)) && (!noteTag || n.tags?.includes(noteTag)) && `${n.title} ${n.content} ${(n.tags??[]).join(' ')}`.toLocaleLowerCase().includes(noteQuery.trim().toLocaleLowerCase())).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)):[];
+  const taskText = (task: Task) => `${task.text} ${task.description??''} ${(task.subtasks??[]).map(item=>item.text).join(' ')}`;
+  const visibleTasks = page==='tasks'?sortTasks(state.tasks.filter(task=>taskMatches(task,taskFilter,today) && taskText(task).toLocaleLowerCase().includes(taskQuery.trim().toLocaleLowerCase())),taskSort):[];
   const normalizedQuery = searchOpen && query.trim().toLocaleLowerCase();
   const matches = (text: string) => !!normalizedQuery && text.toLocaleLowerCase().includes(normalizedQuery);
-  const searchNotes = normalizedQuery?state.notes.filter(n => matches(`${n.title} ${n.content}`)).slice(0, 5):[];
-  const searchTasks = normalizedQuery?state.tasks.filter(t => matches(t.text)).slice(0, 5):[];
+  const searchNotes = normalizedQuery?state.notes.filter(n => matches(`${n.title} ${n.content} ${(n.tags??[]).join(' ')}`)).slice(0, 5):[];
+  const searchTasks = normalizedQuery?state.tasks.filter(t => matches(taskText(t))).slice(0, 5):[];
   const searchWallpapers = normalizedQuery?wallpapers.filter(w => matches(`${w.name} ${w.description}`)).slice(0, 5):[];
   const searchEvents = normalizedQuery?calendarEvents(state).filter(event => matches(`${event.title} ${event.description} ${event.date}`)).slice(0, 5):[];
-  const noteCard = (note: Note) => <NoteCard key={note.id} note={note} onError={message=>notify(message,true)} onEdit={() => setNoteEditor(note)} onPin={() => void run({ type: 'note:update', id: note.id, changes: { pinned: !note.pinned } })} onDelete={() => setConfirm({ title: '删除便签？', description: `将删除「${note.title || '无标题便签'}」。`, action: { type: 'note:delete', id: note.id } })} />;
+  const noteCard = (note: Note) => <NoteCard key={note.id} note={note} onError={message=>notify(message,true)} onEdit={() => setNoteEditor(note)} onArchive={()=>void run({type:'note:update',id:note.id,changes:{archived:!note.archived}})} onDuplicate={()=>void run({type:'note:add',note:{...note,...createNote(),title:`${note.title || '无标题便签'} · 副本`.slice(0,120),content:note.content,color:note.color,backgroundColor:note.backgroundColor,fontSize:note.fontSize,images:note.images,tags:note.tags,archived:false,position:undefined}})} onPin={() => void run({ type: 'note:update', id: note.id, changes: { pinned: !note.pinned } })} onDelete={() => setConfirm({ title: '删除便签？', description: `将删除「${note.title || '无标题便签'}」。`, action: { type: 'note:delete', id: note.id } })} />;
 
   return <div className={`app-shell ${isDesktop ? 'desktop' : ''}`}>
     <aside className="sidebar">
@@ -156,13 +163,14 @@ export default function App() {
 
         {page === 'notes' && <>
           <div className="page-heading"><h1>便签</h1><button className="button primary" onClick={() => setNoteEditor('new')}><Plus size={17} />新建便签</button></div>
-          <div className="filter-bar"><div className="tabs"><button className={noteFilter === 'all' ? 'active' : ''} onClick={() => setNoteFilter('all')}>全部便签<span>{state.notes.length}</span></button><button className={noteFilter === 'pinned' ? 'active' : ''} onClick={() => setNoteFilter('pinned')}><Pin size={14} />桌面便签<span>{state.notes.filter(n => n.pinned).length}</span></button></div></div>
+          <div className="note-library-tools"><label><Search size={16}/><input aria-label="搜索便签" placeholder="搜索标题、正文或标签" value={noteQuery} onChange={event=>setNoteQuery(event.target.value)}/></label><select aria-label="按标签筛选便签" value={noteTag} onChange={event=>setNoteTag(event.target.value)}><option value="">全部标签</option>{[...new Set([...state.notes.flatMap(n=>n.tags??[]),...(noteTag?[noteTag]:[])])].sort().map(tag=><option key={tag} value={tag}>{tag}</option>)}</select></div>
+          <div className="filter-bar"><div className="tabs"><button className={noteFilter === 'all' ? 'active' : ''} onClick={() => setNoteFilter('all')}>全部便签<span>{state.notes.filter(n=>!n.archived).length}</span></button><button className={noteFilter === 'pinned' ? 'active' : ''} onClick={() => setNoteFilter('pinned')}><Pin size={14} />桌面便签<span>{state.notes.filter(n => n.pinned && !n.archived).length}</span></button><button className={noteFilter==='archived'?'active':''} onClick={()=>setNoteFilter('archived')}>已归档<span>{state.notes.filter(n=>n.archived).length}</span></button></div></div>
           {visibleNotes.length ? <div className="notes-grid full-notes-grid">{visibleNotes.map(noteCard)}</div> : <Empty icon={<StickyNote size={30} />} title={noteFilter==='pinned'?'桌面上还没有便签':'暂无便签'}/>}
         </>}
 
         {page === 'tasks' && <>
           <div className="page-heading"><h1>待办清单</h1></div>
-          <section className="tasks-panel"><TaskInput onAction={run} /><div className="filter-bar"><div className="tabs">{[['all', '全部', state.tasks.length], ['active', '未完成', unfinished.length], ['completed', '已完成', completed], ['priority', '重要', state.tasks.filter(t => t.priority && !t.completed).length]].map(([id, label, count]) => <button key={id} className={taskFilter === id ? 'active' : ''} onClick={() => setTaskFilter(String(id))}>{label}<span>{count}</span></button>)}</div><label className="sort-control"><SlidersHorizontal size={14} /><select aria-label="待办排序" value={taskSort} onChange={event => setTaskSort(event.target.value)}><option value="priority">重要优先</option><option value="newest">最新创建</option></select></label></div><div className="full-task-list">{visibleTasks.length ? visibleTasks.map(task => <TaskRow key={task.id} task={task} onAction={run} />) : <Empty icon={<CheckCheck size={32} />} title="暂无待办事项" />}</div>{completed > 0 && <footer className="tasks-panel-footer"><button className="text-link subtle" onClick={() => setConfirm({ title: '清理已完成的待办？', description: `将移除 ${completed} 条已完成记录。`, action: { type: 'task:clearCompleted' } })}><Trash2 size={13} />清理已完成</button></footer>}</section>
+          <section className="tasks-panel"><TaskInput onAction={run} /><input className="task-search" aria-label="搜索待办" placeholder="搜索待办、备注和子任务" value={taskQuery} onChange={event=>setTaskQuery(event.target.value)}/><div className="filter-bar"><div className="tabs">{taskFilters.map(([id,label]) => <button key={id} className={taskFilter === id ? 'active' : ''} onClick={() => setTaskFilter(id)}>{label}<span>{state.tasks.filter(task=>taskMatches(task,id,today)).length}</span></button>)}</div><label className="sort-control"><SlidersHorizontal size={14} /><select aria-label="待办排序" value={taskSort} onChange={event => setTaskSort(event.target.value as TaskSort)}><option value="priority">重要优先</option><option value="due">截止日期</option><option value="newest">最新创建</option></select></label></div><div className="full-task-list">{visibleTasks.length ? visibleTasks.map(task => <TaskRow key={task.id} task={task} onAction={run} today={today} />) : <Empty icon={<CheckCheck size={32} />} title="暂无匹配的待办事项" />}</div>{completed > 0 && <footer className="tasks-panel-footer"><button className="text-link subtle" onClick={() => setConfirm({ title: '清理已完成的待办？', description: `将移除 ${completed} 条已完成记录。`, action: { type: 'task:clearCompleted' } })}><Trash2 size={13} />清理已完成</button></footer>}</section>
         </>}
 
         {page === 'settings' && <>

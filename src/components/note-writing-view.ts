@@ -1,11 +1,13 @@
 import { Annotation, Compartment, EditorSelection, EditorState, Transaction, type TransactionSpec } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, keymap, placeholder } from '@codemirror/view';
-import { history, historyKeymap, insertNewline, standardKeymap } from '@codemirror/commands';
+import { history, historyKeymap, insertNewline, standardKeymap, undo, redo } from '@codemirror/commands';
 import type { Note, NoteImage } from '../../shared/types';
 import { noteLinks } from '../../shared/note-links';
 import { maxNoteImageNameLength, validNoteImages } from '../../shared/note-images';
 import { api, errorMessage } from '../api';
 import { copyPictureSelection, deletePicture, enterAtPicture, insertPictures, keepPictureLines, openRows, pastePictureSelection, pictureRows, removeRow, renamePicture, rowHistory, sameImages, saveRows, setRows } from './note-rows';
+import { continueNoteList, formatNote, removeNoteListPrefix, type NoteFormat } from './note-format';
+import { noteMarkup } from './note-markup';
 
 export type BodyPatch = Partial<Pick<Note,'content'|'images'|'fontSize'>>;
 interface Callbacks {
@@ -118,10 +120,11 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
   const objects=EditorView.decorations.compute([pictureRows,EditorState.readOnly],s=>Decoration.set(s.field(pictureRows).map(r=>Decoration.replace({widget:new Picture(r.image,s.readOnly,cb.error),inclusive:false}).range(r.pos,r.pos+1))));
   const view = new EditorView({parent,state:EditorState.create({doc:initial.doc,extensions:[
     mode.of(editability(disabled)), pictureRows.init(()=>initial.rows), keepPictureLines, history(), rowHistory, EditorView.lineWrapping,
-    keymap.of([{key:'Backspace',run:v=>runRow(v,deletePicture(v.state,true))},{key:'Delete',run:v=>runRow(v,deletePicture(v.state,false))},
-      {key:'Enter',run:v=>runRow(v,enterAtPicture(v.state))||insertNewline(v)},...historyKeymap,...standardKeymap]),
+    keymap.of([{key:'Backspace',run:v=>runRow(v,deletePicture(v.state,true))||runRow(v,removeNoteListPrefix(v.state))},{key:'Delete',run:v=>runRow(v,deletePicture(v.state,false))},
+      {key:'Enter',run:v=>runRow(v,enterAtPicture(v.state))||runRow(v,continueNoteList(v.state))||insertNewline(v)},
+      ...([['Mod-b','bold'],['Mod-i','italic'],['Mod-Shift-x','strike'],['Mod-Shift-9','checklist']] as const).map(([key,format])=>({key,run:(v:EditorView)=>runRow(v,formatNote(v.state,format))})),...historyKeymap,...standardKeymap]),
     EditorView.contentAttributes.of({'aria-label':'便签内容','aria-description':'Ctrl + 滚轮调整字号，Ctrl + V 粘贴文字或图片。','aria-multiline':'true',role:'textbox',spellcheck:'true'}),placeholder('便签内容'),
-    objects, selectPicture,
+    objects, selectPicture, noteMarkup,
     EditorView.decorations.compute([pictureRows],s=>Decoration.set(s.field(pictureRows).map(r=>Decoration.line({class:'note-picture-line'}).range(r.pos)))),
     EditorView.decorations.compute([pictureRows,'selection'],s=>{
       const {from,to}=s.selection.main;
@@ -132,7 +135,7 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
       beforeinput(event,v){
         const e=event as InputEvent, r=v.state.selection.main;
         if(e.cancelable && !e.isComposing && !v.composing && !v.state.readOnly){
-          const action=e.inputType==='deleteContentBackward'?deletePicture(v.state,true):e.inputType==='deleteContentForward'?deletePicture(v.state,false):e.inputType==='insertParagraph'||e.inputType==='insertLineBreak'?enterAtPicture(v.state):null;
+          const action=e.inputType==='deleteContentBackward'?deletePicture(v.state,true)??removeNoteListPrefix(v.state):e.inputType==='deleteContentForward'?deletePicture(v.state,false):e.inputType==='insertParagraph'?enterAtPicture(v.state)??continueNoteList(v.state):e.inputType==='insertLineBreak'?enterAtPicture(v.state):null;
           if(action){e.preventDefault();v.dispatch(action);return true;}
         }
         // Chromium can leave a trailing BR when replacing several editable DIVs
@@ -179,6 +182,13 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
     return view.moveToLineBoundary(cursor,true,true).head;
   };
   return {
+    command(command: NoteFormat | 'undo' | 'redo') {
+      if (view.state.readOnly || view.composing) return;
+      if (command === 'undo') undo(view);
+      else if (command === 'redo') redo(view);
+      else runRow(view, formatNote(view.state, command));
+      view.focus();
+    },
     measure(){view.requestMeasure();},
     prepare(){pendingPosition=rowEnd();},
     insert(added:NoteImage[]){if(added.length){refocus=true;view.dispatch(insertPictures(view.state,pendingPosition??rowEnd(),added));}},

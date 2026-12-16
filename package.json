@@ -22,6 +22,8 @@
     "start": "node scripts/start.mjs",
     "test": "vitest run",
     "test:ui": "node scripts/smoke-ui.mjs",
+    "test:productivity": "node scripts/smoke-productivity.mjs",
+    "test:productivity:native": "node scripts/smoke-productivity.mjs --native",
     "test:desktop": "node scripts/smoke-desktop.mjs",
     "docs:preview": "vite build && node scripts/readme-preview.mjs",
     "dist": "npm run build && node scripts/package.mjs"

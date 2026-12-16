@@ -4,6 +4,22 @@ import { maxNoteImageNameLength } from '../../shared/note-images';
 import { noteFontSize } from '../../shared/state';
 import { errorMessage } from '../api';
 import { noteWritingView, type BodyPatch } from './note-writing-view';
+import { Bold, CalendarDays, CheckSquare, Heading1, Italic, List, ListOrdered, Redo2, Strikethrough, Undo2 } from 'lucide-react';
+import { checklistProgress } from '../../shared/notes';
+import type { NoteFormat } from './note-format';
+
+const tools: { command: NoteFormat | 'undo' | 'redo'; label: string; icon: typeof Bold }[] = [
+  { command: 'checklist', label: '待办清单（Ctrl + Shift + 9）', icon: CheckSquare },
+  { command: 'heading', label: '标题', icon: Heading1 },
+  { command: 'bold', label: '粗体（Ctrl + B）', icon: Bold },
+  { command: 'italic', label: '斜体（Ctrl + I）', icon: Italic },
+  { command: 'strike', label: '删除线', icon: Strikethrough },
+  { command: 'bullet', label: '无序列表', icon: List },
+  { command: 'number', label: '有序列表', icon: ListOrdered },
+  { command: 'date', label: '插入今天日期', icon: CalendarDays },
+  { command: 'undo', label: '撤销', icon: Undo2 },
+  { command: 'redo', label: '重做', icon: Redo2 },
+];
 
 async function loadImage(file: File): Promise<NoteImage> {
   if (!/^image\/(png|jpeg|webp|gif|bmp)$/.test(file.type)) throw new Error('请粘贴 PNG、JPEG、WebP、GIF 或 BMP 图片。');
@@ -67,5 +83,10 @@ export function NoteBody(props: Props) {
     element.addEventListener('wheel', wheel, {passive: false, capture: true});
     return () => element.removeEventListener('wheel', wheel, true);
   },[]);
-  return <div className="note-body"><div ref={host} className="note-writing" style={{fontSize:size}}/></div>;
+  const progress = checklistProgress(props.content);
+  return <div className="note-body">
+    <div className="note-toolbar" role="group" aria-label="便签编辑工具">{tools.map(({command,label,icon:Icon})=><button key={command} type="button" className="icon-button" disabled={props.disabled} title={label} aria-label={label} onMouseDown={event=>event.preventDefault()} onClick={()=>editor.current?.command(command)}><Icon size={14}/></button>)}</div>
+    {progress.total > 0 && <div className="note-check-progress" aria-label={`便签待办已完成 ${progress.completed} / ${progress.total}`}><span>待办 {progress.completed} / {progress.total}</span><progress max={progress.total} value={progress.completed}/></div>}
+    <div ref={host} className="note-writing" style={{fontSize:size}}/>
+  </div>;
 }
