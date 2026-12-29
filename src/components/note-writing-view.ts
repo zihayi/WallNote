@@ -205,6 +205,10 @@ export function noteWritingView(parent: HTMLElement, content: string, images: No
     return view.moveToLineBoundary(cursor,true,true).head;
   };
   return {
+    focus() {
+      if (!hasCaret) view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
+      view.focus();
+    },
     command(command: NoteFormat | 'undo' | 'redo') {
       if (view.state.readOnly || view.composing) return;
       if (command === 'undo') undo(view);

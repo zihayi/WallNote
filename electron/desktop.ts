@@ -47,6 +47,18 @@ export class DesktopController {
     return entry?.attached && !entry.win.isDestroyed() && !entry.win.webContents.isCrashed() && !this.stopped ? entry.handle : null;
   }
   identify(contents: WebContents): Entry | undefined { return this.byContents.get(contents); }
+  async focusNote(id: string) {
+    const entry = this.entries.get(`note:${id}`);
+    if (!entry?.attached || !entry.topmost || entry.win.isDestroyed()) throw new Error(this.status.error || '便签窗口尚未就绪。');
+    const win = entry.win;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    if (!win.isFocused()) await this.input.focus(entry.handle);
+    if (!entry.attached || win.isDestroyed()) return;
+    win.webContents.focus();
+    win.webContents.send('note:focus-body');
+  }
   surfaceFor(contents: WebContents): DesktopSurface | null {
     const entry = this.identify(contents);
     return entry ? { bounds: entry.bounds, display: screen.getDisplayMatching(entry.bounds).bounds, topmost: entry.topmost, manipulation: entry.manipulation } : null;

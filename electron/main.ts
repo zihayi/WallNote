@@ -3,7 +3,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
-import { activeDesktopNote, allWallpapers, builtInWallpapers, createNote, isValidState, reduceState } from '../shared/state';
+import { activeDesktopNote, allWallpapers, builtInWallpapers, createNote, isValidState, quickNote, reduceState } from '../shared/state';
+import { GlobalShortcuts } from './shortcuts';
 import type { Action, AppState, DesktopCommand, Wallpaper } from '../shared/types';
 import { StateStore } from './store';
 import { DesktopController } from './desktop';
@@ -55,6 +56,7 @@ const assetDir = devURL ? path.join(__dirname, '..', 'public') : rendererDir;
 const store = new StateStore(app.getPath('userData'));
 const imageDir = path.join(store.directory, 'wallpapers');
 let mainWindow: BrowserWindow | null = null;
+let capturingShortcut = false;
 let managerMotion: ManagerMotion | null = null;
 let managerLoaded: Promise<void> = Promise.resolve();
 let managerIdleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -163,6 +165,8 @@ function createMainWindow(show = false): void {
   });
   secureWindow(mainWindow);
   const window = mainWindow;
+  window.on('blur', () => { capturingShortcut = false; });
+  window.webContents.on('did-start-loading', () => { capturingShortcut = false; });
   window.on('show', () => { if (!window.isDestroyed()) window.webContents.send('state:changed', store.state); });
   const motion = managerMotion = new ManagerMotion(window, show, () => {
     if (managerIdleTimer) clearTimeout(managerIdleTimer);
@@ -188,6 +192,31 @@ function showManager() {
   if (!mainWindow || mainWindow.isDestroyed()) { createMainWindow(true); return; }
   managerMotion?.show();
 }
+
+let lastNewNote = -Infinity;
+const shortcuts = new GlobalShortcuts(globalShortcut, (id, key) => {
+  if (quitting) return;
+  // Windows intercepts our registered keys before the recording button gets keydown.
+  if (capturingShortcut && mainWindow?.isFocused()) {
+    mainWindow.webContents.send('shortcuts:captured', key);
+    return;
+  }
+  if (id === 'manager') { showManager(); return; }
+  if (id === 'newNote') {
+    const now = performance.now(), repeated = now - lastNewNote < 1050;
+    lastNewNote = now;
+    if (repeated) return; // Holding a global key must not fill the profile with blank notes.
+  }
+  void serial(async () => {
+    if (quitting) return;
+    const next = quickNote(store.state, id);
+    const changed = next !== store.state;
+    if (changed) await store.save(next);
+    await desktop.sync();
+    if (changed) broadcast();
+    if (!quitting) await desktop.focusNote(activeDesktopNote(next)!.id);
+  }).catch(error => dialog.showErrorBox('无法打开置顶便签', error instanceof Error ? error.message : String(error)));
+});
 
 let trayKey='';
 let trayDisplays:LayoutDisplay[]=[], trayGroup:number|null=null, trayScreenSettings:AppState['settings']|undefined;
@@ -337,6 +366,19 @@ function validateAction(value: unknown): asserts value is Action {
 }
 
 function installIPC(): void {
+  ipcMain.handle('shortcuts:get', event => { trusted(event, true); return shortcuts.status(); });
+  ipcMain.handle('shortcuts:set', (event, id, key) => {
+    trusted(event, true);
+    return serial(async () => {
+      if (quitting) throw new Error('WallNote 正在退出。');
+      const status = await shortcuts.set(id, key, bindings => store.save(reduceState(store.state, { type: 'settings:update', changes: { shortcuts: bindings } })));
+      broadcast();
+      return status;
+    });
+  });
+  ipcMain.on('shortcuts:capture', (event, enabled) => {
+    if (event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame) capturingShortcut = enabled === true;
+  });
   ipcMain.handle('note:view-image', (event, image) => {
     trusted(event);
     const source = desktop.identify(event.sender), win = BrowserWindow.fromWebContents(event.sender);
@@ -615,6 +657,7 @@ if (hasLock) {
     await community.start();
     if (process.platform==='win32' && !isolatedDrawer) await desktop.native('drawer-recover').catch(()=>undefined);
     installIPC();
+    shortcuts.start(store.state.settings.shortcuts);
     if (!process.env.WALLNOTE_DATA_DIR || process.env.WALLNOTE_ENABLE_WIFI_RECEIVER === '1') void wifiReceiver.autoStart(phoneSync.getStatus().configured);
     let renderedDay = dateKey();
     rendererDayTimer = setInterval(() => { const day = dateKey(); if (day !== renderedDay) { renderedDay = day; broadcast(true); } }, 30000);
@@ -624,7 +667,6 @@ if (hasLock) {
     tray = new Tray(nativeImage.createFromPath(path.join(assetDir, 'icon.png')).resize({ width: 20, height: 20 }));
     tray.on('double-click', showManager);
     refreshDisplays();
-    globalShortcut.register('CommandOrControl+Alt+W', showManager);
     desktop.start();
     powerMonitor.on('suspend', () => { suspended = true; slideshowClock.stop(); });
     powerMonitor.on('resume', () => { suspended = false; syncSlideshow(); });

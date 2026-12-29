@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { NoteImage } from '../../shared/types';
 import { maxNoteImageNameLength } from '../../shared/note-images';
 import { noteFontSize } from '../../shared/state';
-import { errorMessage } from '../api';
+import { api, errorMessage } from '../api';
 import { noteWritingView, type BodyPatch } from './note-writing-view';
 import { Bold, CalendarDays, CheckSquare, Italic, List, ListOrdered, Redo2, Strikethrough, Undo2 } from 'lucide-react';
 import { checklistProgress } from '../../shared/notes';
@@ -61,7 +61,9 @@ export function NoteBody(props: Props) {
       paste:files=>{void add(files);},focus:()=>latest.current.onFocus?.(),blur:()=>latest.current.onBlur?.(),
       formatState:value=>setFormatState(previous=>Object.keys(value).every(key=>value[key as keyof typeof value]===previous[key as keyof typeof previous])?previous:value),
     });
-    editor.current=view;return ()=>{editor.current=null;view.destroy();};
+    editor.current=view;
+    const stop = new URLSearchParams(location.search).has('note') ? api.onNoteFocus(view.focus) : undefined;
+    return ()=>{stop?.();editor.current=null;view.destroy();};
   },[]);
   useLayoutEffect(()=>{editor.current?.sync(props.content,props.images??[],!!props.disabled);},[props.content,props.images,props.disabled]);
   useLayoutEffect(()=>{currentSize.current = size; editor.current?.measure();},[size]);

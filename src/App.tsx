@@ -10,6 +10,7 @@ import { TaskInput, TaskRow } from './components/Tasks';
 import { PlannerWorkspace } from './components/Desktop';
 import { CalendarPanel, HourlySchedule } from './components/Planner';
 import { PhoneSettings } from './components/PhoneSettings';
+import { ShortcutSettings } from './components/ShortcutSettings';
 import { PhoneSyncEntry, useManagerLink } from './components/PhoneSyncEntry';
 import { GitPullRequest } from 'lucide-react';
 import { WallpaperLibrary } from './components/WallpaperLibrary';
@@ -175,7 +176,9 @@ export default function App() {
 
         {page === 'settings' && <>
           <div className="page-heading"><h1>偏好设置</h1>{info && <span className="version-tag">v{info.version}</span>}</div>
-          <div className="settings-layout"><SlideshowSettings state={state} available={isDesktop && desktopStatus.active && desktopStatus.enabled} open={openPlayer} run={run}/><section className="settings-card"><div className="settings-section-title"><PanelTop size={19} /><h2>桌面组件</h2></div>
+          <div className="settings-layout"><SlideshowSettings state={state} available={isDesktop && desktopStatus.active && desktopStatus.enabled} open={openPlayer} run={run}/>
+          <ShortcutSettings/>
+          <section className="settings-card"><div className="settings-section-title"><PanelTop size={19} /><h2>桌面组件</h2></div>
             <ModuleLayout state={state} />
             <div className="setting-row"><h3>桌面模式</h3><Switch label="桌面壁纸模式" disabled={!isDesktop||!!busy} checked={isDesktop && desktopStatus.enabled} onChange={() => void desktopCommand(desktopStatus.enabled ? 'disable' : 'enable')} /></div>
             {assignedModules(state.settings).map(id=>{const {name,flag}=modules[id];return <div className="setting-row" key={id}><h3>{name}</h3><Switch label={`显示${name}`} checked={state.settings[flag]!==false} onChange={()=>void run({type:'settings:update',changes:{[flag]:state.settings[flag]===false}})}/></div>;})}

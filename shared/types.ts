@@ -4,6 +4,7 @@ import type { ModuleFlag, ModuleId, ModuleSlots } from './modules';
 import type { DockFrame, DockFrames, DragMode, Guides, LayoutDisplay } from './snap-layout';
 import type { DrawerView, DrawerPoint } from './drawer';
 import type { DrawerFolder, DrawerFolderAction } from './drawer-folders';
+import type { ShortcutId, Shortcuts, ShortcutStatus } from './shortcuts';
 export type Page = 'dashboard' | 'wallpapers' | 'notes' | 'tasks' | 'calendar' | 'settings' | 'community';
 
 export interface Note {
@@ -111,6 +112,7 @@ export interface AppState {
     topmostWidgets?: string[];
     layoutVersion?: number;
     activeDesktopNote?: string;
+    shortcuts?: Shortcuts;
   } & Partial<Record<ModuleFlag,boolean> & Record<`${ModuleId}Position`,Note['position']>>;
 }
 
@@ -166,6 +168,10 @@ export interface DesktopSurface {
 export type DesktopCommand = 'enable' | 'disable' | 'showManager' | 'showPhoneSync' | 'showCommunity' | 'showDesktop' | 'resetLayout' | 'quit';
 
 export interface WallNoteAPI {
+  getShortcuts(): Promise<ShortcutStatus>;
+  setShortcut(id: ShortcutId, accelerator: string): Promise<ShortcutStatus>;
+  onShortcutCapture(callback: (accelerator: string) => void): () => void;
+  onNoteFocus(callback: () => void): () => void;
   openNoteLink(url: string): Promise<void>;
   viewNoteImage(image: NoteImagePreview): Promise<void>;
   copyNoteImage(dataUrl: string): Promise<void>;

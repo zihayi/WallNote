@@ -2,7 +2,8 @@ import type { Action, AppState, Note, Task } from './types';
 import { eventError, validDate } from './calendar';
 import { validNoteImages } from './note-images';
 import { validSlots, modules, moduleFlags, modulePositions } from './modules';
-import { isModule, validFrame, validFrames, validModuleList } from './snap-layout';
+import { assignedModules, isModule, validFrame, validFrames, validModuleList } from './snap-layout';
+import { validShortcuts } from './shortcuts';
 
 import { allWallpapers, builtInWallpapers } from './wallpapers';
 import { reducePlaylist, removePlaylistWallpapers, validSlideshow } from './slideshow';
@@ -25,6 +26,26 @@ export function activeDesktopNote(state: AppState): Note | undefined {
 
 export function createNote(): Note {
   return { id: crypto.randomUUID(), title: '', content: '', color: 'butter', pinned: false, updatedAt: new Date().toISOString() };
+}
+
+// Desktop membership (note.pinned) and the window's topmost layer are independent.
+export function quickNote(state: AppState, action: 'openNote' | 'newNote'): AppState {
+  const current = activeDesktopNote(state);
+  const target = action === 'openNote' && (current
+    ?? state.notes.find(n => n.id === state.settings.activeDesktopNote && !n.archived)
+    ?? state.notes.find(n => !n.archived));
+  let next = state;
+  if (!target) {
+    if (state.notes.length >= 500) throw new Error('便签已达 500 张，请删除不需要的便签后重试。');
+    next = reduceState(state, { type: 'note:add', note: { ...createNote(), title: '新建便签', pinned: true } });
+  } else if (!current) {
+    next = reduceState(state, { type: 'note:selectDesktop', id: target.id });
+  }
+  const assigned = assignedModules(next.settings);
+  if (!assigned.includes('notes')) next = { ...next, settings: { ...next.settings, canvasModules: [...assigned, 'notes'] } };
+  const settings = next.settings;
+  if (settings.desktopEnabled !== false && settings.showDesktopNotes !== false && settings.topmostWidgets?.includes('notes')) return next;
+  return reduceState(next, { type: 'widget:topmost', key: 'notes', enabled: true });
 }
 
 export function createTask(text: string, priority = false): Task {
@@ -194,6 +215,7 @@ export function isValidState(value: unknown): value is AppState {
   if (value.drawerFolders !== undefined && !validDrawerFolders(value.drawerFolders)) return false;
   if (!isRecord(value.settings) || (value.settings.desktopEnabled !== undefined && typeof value.settings.desktopEnabled !== 'boolean')) return false;
   if (value.settings.moduleSlots !== undefined && !validSlots(value.settings.moduleSlots)) return false;
+  if (value.settings.shortcuts !== undefined && !validShortcuts(value.settings.shortcuts)) return false;
   if (value.settings.moduleDisplayId!==undefined && !Number.isSafeInteger(value.settings.moduleDisplayId))return false;
   if (value.settings.drawerMenuMode!==undefined && value.settings.drawerMenuMode!=='windows' && value.settings.drawerMenuMode!=='quick')return false;
   if (value.settings.canvasModules !== undefined && !validModuleList(value.settings.canvasModules) || value.settings.dockFrames !== undefined && !validFrames(value.settings.dockFrames)) return false;

@@ -5,6 +5,7 @@ import { emptyCommunity } from '../shared/community';
 import { emptyDrawer } from '../shared/drawer';
 import { noteWebUrl } from '../shared/note-links';
 import { wallpaperURL } from '../shared/wallpapers';
+import { defaultShortcuts } from '../shared/shortcuts';
 
 const storageKey = 'wallnote.preview.v1';
 const updates = new EventTarget();
@@ -31,6 +32,10 @@ function saveState(state: AppState): AppState {
 }
 
 const previewAPI: WallNoteAPI = {
+  getShortcuts: async () => ({ bindings: defaultShortcuts, unavailable: [] }),
+  setShortcut: async () => { throw new Error('请在 Windows 桌面版设置全局快捷键。'); },
+  onShortcutCapture: () => () => undefined,
+  onNoteFocus: () => () => undefined,
   viewNoteImage: async image => {
     const popup = window.open('about:blank', '_blank', 'popup,width=960,height=680,resizable=yes');
     if (!popup) throw new Error('查看窗未能打开，请允许此页面弹出窗口。');
@@ -76,7 +81,7 @@ const previewAPI: WallNoteAPI = {
     window.addEventListener('storage', storage);
     return () => { updates.removeEventListener('change', listener); window.removeEventListener('storage', storage); };
   },
-  getInfo: async () => ({ version: '0.12.8', platform: 'browser', dataPath: '浏览器本地存储', desktop: false, supportsLaunchAtLogin: false }),
+  getInfo: async () => ({ version: '0.13.0', platform: 'browser', dataPath: '浏览器本地存储', desktop: false, supportsLaunchAtLogin: false }),
   openDataFolder: async () => { throw new Error('浏览器预览使用 localStorage；桌面版数据保存在本地应用目录。'); },
   exportBackup: async () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify({ ...readState(), drawerFolders: undefined, slideshow: undefined }, null, 2)], { type: 'application/json' }));

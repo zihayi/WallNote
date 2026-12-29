@@ -5,7 +5,31 @@ import type { WallNoteAPI } from '../shared/types';
 ipcRenderer.on('widget:reveal', () => { document.documentElement.dataset.widgetMotion = 'visible'; });
 ipcRenderer.on('desktop:outside-press', () => { window.dispatchEvent(new Event('wallnote:outside-press')); });
 
+// The editor is lazy-loaded; the native window may already be in front before it mounts.
+let focusBody: (() => void) | undefined;
+let focusPending = false;
+ipcRenderer.on('note:focus-body', () => {
+  if (focusBody) focusBody();
+  else focusPending = true;
+});
+
 const api: WallNoteAPI = {
+  onNoteFocus: callback => {
+    focusBody = callback;
+    if (focusPending) { focusPending = false; callback(); }
+    return () => { if (focusBody === callback) focusBody = undefined; };
+  },
+  getShortcuts: () => ipcRenderer.invoke('shortcuts:get'),
+  setShortcut: (id, key) => ipcRenderer.invoke('shortcuts:set', id, key),
+  onShortcutCapture: callback => {
+    const listener = (_event: Electron.IpcRendererEvent, key: string) => callback(key);
+    ipcRenderer.on('shortcuts:captured', listener);
+    ipcRenderer.send('shortcuts:capture', true);
+    return () => {
+      ipcRenderer.removeListener('shortcuts:captured', listener);
+      ipcRenderer.send('shortcuts:capture', false);
+    };
+  },
   openNoteLink: url => ipcRenderer.invoke('note:open-link', url),
   viewNoteImage: image => ipcRenderer.invoke('note:view-image', image),
   copyNoteImage: dataUrl => ipcRenderer.invoke('note:copy-image', dataUrl),
